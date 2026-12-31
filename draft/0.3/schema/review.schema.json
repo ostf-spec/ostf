@@ -30,7 +30,7 @@
         "item": { "enum": ["added", "removed"] },
         "fields": {
           "type": "array", "minItems": 1, "uniqueItems": true,
-          "items": { "enum": ["type", "status", "title", "text", "rationale", "external", "revision", "section", "aliases", "attributes", "riskRelevant", "sourceRoot"] }
+          "items": { "enum": ["type", "kind", "status", "title", "text", "rationale", "external", "revision", "section", "aliases", "attributes", "riskRelevant", "sourceRoot"] }
         },
         "anchors": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "result.schema.json#/$defs/anchor" } },
         "addedLinks": { "$ref": "#/$defs/linksChanged" },
@@ -49,6 +49,7 @@
         "id": { "$ref": "result.schema.json#/$defs/id" },
         "type": { "$ref": "result.schema.json#/$defs/item/properties/type" },
         "status": { "$ref": "result.schema.json#/$defs/item/properties/status" },
+        "kind": { "enum": ["statement", "risk", "verification"] },
         "riskRelevant": { "type": "boolean" },
         "title": { "type": "string" },
         "text": { "type": "string" },
@@ -60,7 +61,7 @@
         "attributes": { "$ref": "trace.schema.json#/$defs/attributes" },
         "sourceRoot": { "type": "string", "minLength": 1 }
       },
-      "required": ["id", "type", "status", "riskRelevant"],
+      "required": ["id", "type", "kind", "status", "riskRelevant"],
       "patternProperties": { "^x-": {} },
       "additionalProperties": false
     },
@@ -74,8 +75,8 @@
       "type": "object",
       "properties": {
         "starts": { "type": "array", "uniqueItems": true, "items": { "$ref": "result.schema.json#/$defs/id" } },
-        "items": { "type": "array", "items": { "$ref": "#/$defs/item" } },
-        "links": { "type": "array", "items": { "$ref": "#/$defs/link" } },
+        "items": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/item" } },
+        "links": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/link" } },
         "tests": { "type": "array", "uniqueItems": true, "items": { "$ref": "result.schema.json#/$defs/anchor" } },
         "diagnostics": { "type": "array", "items": { "$ref": "result.schema.json#/$defs/diagnostic" } }
       },

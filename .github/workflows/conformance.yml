@@ -19,6 +19,8 @@ jobs:
           python-version: '3.12'
       - name: Run the 0.3 reader checks
         run: python3 draft/0.3/conformance/run.py
+      - name: Cross-check Annex M selection on generated graphs
+        run: .venv/bin/python draft/0.3/conformance/check_selection.py
       - name: Test the PDF asset example
         run: python3 -m unittest discover -s draft/0.3/fixtures/export
       - name: Run the reference reader through the differential corpus

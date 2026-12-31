@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Reproduce the bidirectional review measurements without network access."""
-import json
 import pathlib
 import statistics
 import subprocess
@@ -71,7 +70,7 @@ def main():
         assert branch["current"]["tests"] == ["t1"] and len(branch["current"]["links"]) == 3
         print(size, "controls, median ms for one file:", median_ms(lambda: reader.review(graphs[size], "c1"), 101))
         print(size, "controls, median ms including parsing and JSON:",
-              median_ms(lambda: json.dumps(reader.review(reader.Analysis(files), "T")[0]), 5))
+              median_ms(lambda: reader.review_json(reader.review(reader.Analysis(files), "T")[0], pretty=True), 5))
 
     cmd = [sys.executable, str(HERE / "reader.py"), "review", "R-PDF", "--format", "json"]
     print("export CLI, median ms:", median_ms(lambda: subprocess.run(cmd, cwd=EXPORT, stdout=subprocess.DEVNULL, check=True)))

@@ -59,3 +59,11 @@ The [suite](../draft/0.3/conformance/README.md) now has 31 review cases, 30 dire
 On the same four-CPU development environment, 31 interleaved selections took a median 10.48 ms for 1,000 controls and 28.75 ms for 2,000 (2.74 times). The latter took 1.46 s with in-memory parsing and JSON encoding. One file on that graph took 0.22 ms, and a fresh export command took 285 ms. The 10,000-file Git comparison above took 4.84 s and returned exactly `{"R-0000":{"fields":["text"]}}` as its causes, two items, 12 links and two tests. These measurements meet the stated selection targets. Timing differences across runs also reflect machine load.
 
 The remaining release gate in [OSTF-170](../draft/0.3/ostf.md#OSTF-170) requires an independently maintained implementation and evidence of real use by two organizations. The regression checks and review of this draft do not establish either condition.
+
+## Second review and suite version 5
+
+The second review confirmed the first set of fixes and exposed three more ways to misread a change. Unreadable directories could appear empty, an unrelated missing Git blob could block a valid comparison, and reclassifying a custom inspection could remove manual evidence without a cause. The revised reader distinguishes directory access failures, unused objects and required files. Each review item now shows its effective `kind`. A change of kind starts a review even when risk relevance stays the same.
+
+Suite 5 includes 38 review cases and 48 schema cases. It also checks exact decimal comparisons, malformed Unicode escapes, large integers and duplicate rows. The full-result checks compare diagnostic contents regardless of order. The [selection cross-check](../draft/0.3/conformance/check_selection.py) matched all 64 case views and all 2,200 generated selections. Both methods used the same underlying analyzer.
+
+The repeated 31-sample measurement gave 10.73 ms at 1,000 controls and 30.19 ms at 2,000 (2.81 times). The latter run took 0.19 ms for a single file. The eight-link example took 185 ms from a fresh CLI process. These measurements cover the reference reader on synthetic inputs. There is no measured defect-detection rate or user study for Annex M.

@@ -5,6 +5,7 @@
 From the repository root: python3 draft/0.3/conformance/run.py
 """
 import hashlib
+from decimal import Decimal
 import importlib.metadata
 import json
 import os
@@ -137,6 +138,10 @@ def check_offline_git(run):
                                    "-c", "commit.gpgsign=false", *args], env=dict(os.environ, GIT_ALLOW_PROTOCOL="file"),
                                   capture_output=True, check=True).stdout
 
+        def missing(clone):
+            out = git(clone, "rev-list", "--objects", "--missing=print", "HEAD~1")
+            return {line for line in out.splitlines() if line.startswith(b"?")}
+
         git(repo, "init", "-q")
         git(repo, "config", "uploadpack.allowFilter", "true")
         for wording in ("Old", "New"):
@@ -148,17 +153,13 @@ def check_offline_git(run):
             clone = root / kind.split(":")[0]
             git(root, "clone", "-q", "--filter=" + kind, repo.as_uri(), str(clone))
 
-            def missing():
-                out = git(clone, "rev-list", "--objects", "--missing=print", "HEAD~1")
-                return {line for line in out.splitlines() if line.startswith(b"?")}
-
-            before = missing()
+            before = missing(clone)
             assert before, f"Git fixture failed to omit {kind}"
             for command in ("review", "check"):
                 code, out = run(clone, command, "--base", "HEAD~1", "--format", "json")
                 assert code == 2 and not out, f"{command} accepted an unavailable {kind} baseline"
             assert run(clone, "context", "app", "--format", "json")[0] == 2, "history requires a missing object"
-            assert missing() == before, "Git reads must not fetch missing history"
+            assert missing(clone) == before, "Git reads must not fetch missing history"
 
         code, out = run(repo, "review", "--base", "HEAD~1", "--format", "json")
         assert code == 0 and json.loads(out)["causes"] == {"R": {"fields": ["text"], "anchors": ["app"]}}
@@ -168,6 +169,38 @@ def check_offline_git(run):
         (adopted / "trace.yaml").write_text('ostf: "0.3"\nitems: [{id: R, text: Adopt}]\n')
         code, out = run(adopted, "review", "--base", "HEAD", "--format", "json")
         assert code == 0 and json.loads(out)["causes"] == {"R": {"item": "added"}}, "absent subdirectory"
+        # Only an unrelated binary is missing in the comparison revision.
+        for data in (b"old photo", b"new photo"):
+            (repo / "photo.jpeg").write_bytes(data)
+            git(repo, "add", "photo.jpeg")
+            git(repo, "commit", "-qm", "asset")
+        clone = root / "no-assets"
+        git(root, "clone", "-q", "--filter=blob:none", repo.as_uri(), str(clone))
+        before = missing(clone)
+        assert b"?" + git(repo, "rev-parse", "HEAD~1:photo.jpeg").strip() in before
+        for command in ("review", "check"):
+            code, out = run(clone, command, "--base", "HEAD~1", "--format", "json")
+            assert code == 0 and not json.loads(out).get("causes"), "unrelated assets need no comparison"
+        assert missing(clone) == before
+
+
+def comparable_review(result):
+    """Compare typed JSON values and unordered D.2 diagnostics, including multiplicity."""
+    def typed(value):
+        if isinstance(value, dict):
+            return {k: typed(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [typed(v) for v in value]
+        if isinstance(value, bool):
+            return ("boolean", value)
+        return value
+
+    normalized = typed(result)
+    for name in ("before", "current"):
+        diagnostics = [{k: v for k, v in d.items() if k not in ("message", "hint")}
+                       for d in normalized[name]["diagnostics"] if not d["code"].startswith(reader.OWN_PREFIX)]
+        normalized[name]["diagnostics"] = sorted(diagnostics, key=lambda d: json.dumps(d, sort_keys=True))
+    return normalized
 
 
 def check_reviews(cases):
@@ -198,14 +231,12 @@ def check_reviews(cases):
                     assert result[view]["items"][0].get("sourceRoot") == owner, "owning root of this revision"
             if case["id"] == "review-code-edit":
                 assert 'R changed anchor "app"' in reader.text_review(result), "explain unchanged graph rows"
-        validate(result)
+        # Parse what a CLI client sees, without binary floating-point rounding.
+        wire = json.loads(reader.review_json(result, pretty=True), parse_float=Decimal)
+        assert wire == result, f"{case['id']}: lossy JSON encoding"
+        validate(wire)
         if "full" in case:
-            # Compare JSON types as well as values. Only messages, hints and
-            # reader-specific diagnostics are outside this expectation.
-            for view in (result["before"], result["current"]):
-                view["diagnostics"] = [{k: v for k, v in d.items() if k not in ("message", "hint")}
-                                       for d in view["diagnostics"] if not d["code"].startswith(reader.OWN_PREFIX)]
-            assert json.dumps(result, sort_keys=True) == json.dumps(case["full"], sort_keys=True), case["id"]
+            assert comparable_review(wire) == comparable_review(case["full"]), case["id"]
         assert got == case["expect"], f"{case['id']}:\n got {got}\nwant {case['expect']}"
 
     # All seven starting points should return the same eight links. Keep
@@ -476,6 +507,20 @@ def check():
             trace.write_text((EXPORT / "trace.yaml").read_text().replace('revision: "7"', f'revision: "8{separator}forged"'))
             code, out = run(tree, "review", "R-PDF")
             assert code == 0 and f'    | revision "8{separator}forged"' in out.splitlines(), "escaped Unicode boundary"
+        # An unreadable directory or a failed entry stat must never look like
+        # a newly introduced root. Privileged accounts can bypass mode bits.
+        if os.name == "posix" and os.geteuid() != 0:
+            base = pathlib.Path(temp) / "before"
+            shutil.copytree(tree, base)
+            for mode in (0, 0o400, 0o100):
+                for unreadable in (base, tree):
+                    try:
+                        unreadable.chmod(mode)
+                        for command in ("check", "review"):
+                            code, out = run(temp, command, "--root", str(tree), "--base", "main", "--base-tree", str(base), "--format", "json")
+                            assert code == 2 and not out, f"unreadable {unreadable.name} mode {mode:o}"
+                    finally:
+                        unreadable.chmod(0o700)
     with tempfile.TemporaryDirectory() as temp:
         tree = pathlib.Path(temp)
         (tree / "svc").mkdir()

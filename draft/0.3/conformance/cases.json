@@ -1,7 +1,7 @@
 {
  "suite": {
-  "version": 4,
-  "sha256": "35443586f92b6c3e30546f01f1d10827f900daeed77bb32c374fe36b553f09aa"
+  "version": 5,
+  "sha256": "f48cda9107fd30ab03ceb8cd50fbfe8e84bfc4b92335d2374329cad87eadf921"
  },
  "checks": [
   {
@@ -5189,6 +5189,21 @@
     "items": [],
     "links": []
    }
+  },
+  {
+   "id": "unicode-surrogate-escape",
+   "requirements": [
+    "OSTF-101"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: \"a\\uD800b\"}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "expect": {
+    "codes": [
+     "FORMAT_INVALID"
+    ]
+   }
   }
  ],
  "contexts": [
@@ -8955,6 +8970,94 @@
     }
    },
    "valid": false
+  },
+  {
+   "id": "schema-review-duplicate-items",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "target": "R",
+    "current": {
+     "starts": [],
+     "items": [
+      {
+       "id": "R",
+       "type": "requirement",
+       "text": "Rule",
+       "status": "accepted",
+       "riskRelevant": false,
+       "aliases": [
+        "public"
+       ],
+       "section": "public",
+       "attributes": {
+        "boundaries": [
+         "public"
+        ]
+       },
+       "kind": "statement"
+      },
+      {
+       "id": "R",
+       "type": "requirement",
+       "text": "Rule",
+       "status": "accepted",
+       "riskRelevant": false,
+       "aliases": [
+        "public"
+       ],
+       "section": "public",
+       "attributes": {
+        "boundaries": [
+         "public"
+        ]
+       },
+       "kind": "statement"
+      }
+     ],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-duplicate-links",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "target": "R",
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [
+      {
+       "source": "unit",
+       "type": "verifies",
+       "target": "R",
+       "attributes": {},
+       "origin": "declared"
+      },
+      {
+       "source": "unit",
+       "type": "verifies",
+       "target": "R",
+       "attributes": {},
+       "origin": "declared"
+      }
+     ],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": false
   }
  ],
  "reviews": [
@@ -10053,7 +10156,8 @@
    "expect": {
     "before": {
      "starts": [
-      "C"
+      "C",
+      "X"
      ],
      "items": [
       "C",
@@ -10073,7 +10177,8 @@
     },
     "current": {
      "starts": [
-      "C"
+      "C",
+      "X"
      ],
      "items": [
       "C",
@@ -10096,6 +10201,11 @@
       "fields": [
        "riskRelevant"
       ]
+     },
+     "X": {
+      "fields": [
+       "kind"
+      ]
      }
     }
    },
@@ -10107,11 +10217,17 @@
       "fields": [
        "riskRelevant"
       ]
+     },
+     "X": {
+      "fields": [
+       "kind"
+      ]
      }
     },
     "before": {
      "starts": [
-      "C"
+      "C",
+      "X"
      ],
      "items": [
       {
@@ -10119,14 +10235,16 @@
        "type": "control",
        "status": "accepted",
        "riskRelevant": false,
-       "text": "Guard"
+       "text": "Guard",
+       "kind": "statement"
       },
       {
        "id": "X",
        "type": "issue",
        "status": "accepted",
        "riskRelevant": false,
-       "text": "Failure"
+       "text": "Failure",
+       "kind": "statement"
       }
      ],
      "links": [
@@ -10166,7 +10284,8 @@
     },
     "current": {
      "starts": [
-      "C"
+      "C",
+      "X"
      ],
      "items": [
       {
@@ -10174,14 +10293,16 @@
        "type": "control",
        "status": "accepted",
        "riskRelevant": true,
-       "text": "Guard"
+       "text": "Guard",
+       "kind": "statement"
       },
       {
        "id": "X",
        "type": "issue",
        "status": "accepted",
        "riskRelevant": false,
-       "text": "Failure"
+       "text": "Failure",
+       "kind": "risk"
       }
      ],
      "links": [
@@ -10511,7 +10632,8 @@
         "boundaries": [
          "public"
         ]
-       }
+       },
+       "kind": "statement"
       }
      ],
      "links": [
@@ -10547,7 +10669,8 @@
         "boundaries": [
          "private"
         ]
-       }
+       },
+       "kind": "statement"
       }
      ],
      "links": [
@@ -10685,6 +10808,323 @@
        "file": "app/trace.yaml"
       }
      ]
+    }
+   }
+  },
+  {
+   "id": "review-inspection-kind",
+   "requirements": [
+    "OSTF-121",
+    "Annex M.1",
+    "Annex M.2"
+   ],
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nprofile: p.yaml\nitems:\n  - {id: R, text: Rule}\n  - {id: C, text: Guard, refines: [R], code: [app]}\n  - {id: V, type: inspection, text: Inspect, verifies: [R], tests: [unit]}\n",
+    "p.yaml": "ostf: \"0.3\"\ntypes:\n  inspection: {kind: verification}\nlinks:\n  verifies: {from: [inspection, tests], to: [requirement, inspection]}\n",
+    "app": "",
+    "unit": ""
+   },
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nprofile: p.yaml\nitems:\n  - {id: R, text: Rule}\n  - {id: C, text: Guard, refines: [R], code: [app]}\n  - {id: V, type: inspection, text: Inspect, verifies: [R], tests: [unit]}\n",
+    "p.yaml": "ostf: \"0.3\"\ntypes:\n  inspection: {kind: statement}\nlinks:\n  verifies: {from: [inspection, tests], to: [requirement, inspection]}\n",
+    "app": "",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "V"
+     ],
+     "items": [
+      "R",
+      "V"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "links": [
+      "V verifies R",
+      "unit verifies V"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "V"
+     ],
+     "items": [
+      "R",
+      "V"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "links": [
+      "V verifies R",
+      "unit verifies V"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "V": {
+      "fields": [
+       "kind"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "review-custom-verification",
+   "requirements": [
+    "OSTF-121",
+    "Annex M.2"
+   ],
+   "target": "app",
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nprofile: p.yaml\nitems:\n  - {id: R, text: Rule}\n  - {id: C, text: Guard, refines: [R], code: [app]}\n  - {id: V, type: inspection, text: Inspect, verifies: [R], tests: [unit]}\n",
+    "p.yaml": "ostf: \"0.3\"\ntypes:\n  inspection: {kind: verification}\nlinks:\n  verifies: {from: [inspection, tests], to: [requirement, inspection]}\n",
+    "app": "",
+    "unit": ""
+   },
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [
+      "C"
+     ],
+     "items": [
+      "C",
+      "R",
+      "V"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "links": [
+      "C refines R",
+      "V verifies R",
+      "app implements C",
+      "unit verifies V"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-custom-statement",
+   "requirements": [
+    "OSTF-121",
+    "Annex M.2"
+   ],
+   "target": "app",
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nprofile: p.yaml\nitems:\n  - {id: R, text: Rule}\n  - {id: C, text: Guard, refines: [R], code: [app]}\n  - {id: V, type: inspection, text: Inspect, verifies: [R], tests: [unit]}\n",
+    "p.yaml": "ostf: \"0.3\"\ntypes:\n  inspection: {kind: statement}\nlinks:\n  verifies: {from: [inspection, tests], to: [requirement, inspection]}\n",
+    "app": "",
+    "unit": ""
+   },
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [
+      "C"
+     ],
+     "items": [
+      "C",
+      "R"
+     ],
+     "tests": [],
+     "links": [
+      "C refines R",
+      "app implements C"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-attribute-decimal-change",
+   "requirements": [
+    "OSTF-114",
+    "Annex F.3",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 0.10000000000000001}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 0.1}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "attributes"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "review-attribute-large-number",
+   "requirements": [
+    "OSTF-114",
+    "Annex F.3",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 9007199254740993.0}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 9007199254740993}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "causes": {}
+   }
+  },
+  {
+   "id": "review-attribute-decimal-exponent",
+   "requirements": [
+    "OSTF-114",
+    "Annex F.3",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 2e-4}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 0.0002}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "causes": {}
+   }
+  },
+  {
+   "id": "review-attribute-large-integer",
+   "requirements": [
+    "OSTF-114",
+    "Annex F.3",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 1}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "attributes"
+      ]
+     }
     }
    }
   }

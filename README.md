@@ -74,7 +74,7 @@ The first two queries connect the handbook clause to a local control, its threat
 
 Use `context` for a direct explanation and `check --base` for validation and direct impact. [Annex M](draft/0.3/ostf.md#Annex-M) adds `review` as a separate option. It follows recorded links within one root. From the asset resolver it finds the governing clause, the control, the threat and the manual inspection. A test listed for review still needs to run.
 
-For a comparison, `causes` in JSON explains each starting ID. A revision-only edit gives `{"R-PDF": {"fields": ["revision"]}}`. A code edit names the changed anchor. A change of external owner or risk relevance also starts a review. Both views use local files. If Git lacks the required objects, use a complete local checkout or pass `--base-tree DIR` with the original root directory.
+For a comparison, `causes` in JSON explains each starting ID. A revision-only edit gives `{"R-PDF": {"fields": ["revision"]}}`. A code edit names the changed anchor. A change of external owner, effective kind or risk relevance also starts a review. Both views use local files. If Git lacks the required objects, use a complete local checkout or pass `--base-tree DIR` with the original root directory.
 
 ## Read the draft
 
@@ -84,7 +84,7 @@ For a comparison, `causes` in JSON explains each starting ID. A revision-only ed
 | [Schemas](draft/0.3/schema/) and [derived-link grammar](draft/0.3/trace-derived.abnf) | JSON Schema 2020-12 for trace, profile, result and review files, and ABNF for `trace.derived`, the file of the optional Annex E |
 | [Example](draft/0.3/example/README.md) | A refund limit that controls a risk, a payment retry owned by an issue tracker, and an encryption rule carried by an infrastructure file and verified by a review, with derived links and the expected tool output |
 | [Fixtures](draft/0.3/fixtures/README.md) | Files that pin the specification's examples and its size budget |
-| [Reader and cases](draft/0.3/conformance/README.md) | The reference reader, installed as `ostf`, with `check`, `context`, `review` and hand-written cases, conformance suite version 4 |
+| [Reader and cases](draft/0.3/conformance/README.md) | The reference reader, installed as `ostf`, with `check`, `context`, `review` and hand-written cases, conformance suite version 5 |
 | [Converters](draft/0.3/tools/README.md) | Doorstop to OSTF and back, and StrictDoc to OSTF, with what each loses |
 
 The trials and the records behind this draft are under [project/](project/).

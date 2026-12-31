@@ -14,14 +14,15 @@ from __future__ import annotations
 import argparse
 import ast
 import copy
+from decimal import Decimal, InvalidOperation
 import difflib
 import io
 import json
-import math
 import os
 import pathlib
 import posixpath
 import re
+import stat
 import sys
 import tokenize
 import unicodedata
@@ -86,6 +87,8 @@ class SafeCoreLoader(yaml.SafeLoader):
         event = super().get_event()
         if isinstance(event, yaml.events.AliasEvent) or getattr(event, "anchor", None) or getattr(event, "tag", None):
             raise ValueError("aliases, anchors and explicit tags are outside the subset")
+        if isinstance(event, yaml.events.ScalarEvent) and re.search(r"[\ud800-\udfff]", event.value):
+            raise ValueError("a YAML escape must denote a Unicode scalar value")
         return event
 
 
@@ -105,12 +108,22 @@ SafeCoreLoader.add_implicit_resolver("tag:yaml.org,2002:float", re.compile(r"^(?
 
 def _int(loader, node):
     value = loader.construct_scalar(node)
-    return int(value[2:], 8) if value.startswith("0o") else int(value[2:], 16) if value.startswith("0x") else int(value, 10)
+    # Ordinary integers keep their native type. Above Python's guaranteed
+    # conversion threshold, Decimal avoids int-to-string overflow in JSON.
+    digits = sys.int_info.str_digits_check_threshold
+    if value.startswith(("0o", "0x")):
+        integer = int(value, 0)
+        return integer if integer.bit_length() <= 3 * digits else Decimal(integer)
+    return int(value, 10) if len(value) <= digits else Decimal(value)
 
 
 def _float(loader, node):
     value = loader.construct_scalar(node).lower()
-    return math.copysign(math.inf, -1 if value.startswith("-") else 1) if value.lstrip("+-") == ".inf" else math.nan if value == ".nan" else float(value)
+    # Compare the decimal value written in YAML without rounding through binary64.
+    try:
+        return Decimal(value.replace(".inf", "inf").replace(".nan", "nan"))
+    except InvalidOperation:
+        raise ValueError("numeric exponent outside the reader's range") from None
 
 
 SafeCoreLoader.add_constructor("tag:yaml.org,2002:int", _int)
@@ -868,10 +881,10 @@ def merge_profile(vocabulary, profile):
 
 
 def attribute_value_ok(value):
-    if isinstance(value, bool) or isinstance(value, str):
+    if isinstance(value, (bool, str, int)):
         return True
-    if isinstance(value, (int, float)):
-        return math.isfinite(value)
+    if isinstance(value, Decimal):
+        return value.is_finite()
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
@@ -885,7 +898,7 @@ def declared_attributes_ok(specs, values):
             continue
         value, kind = values[name], spec["type"]
         good = {"string": isinstance(value, str),
-                "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+                "number": isinstance(value, (int, Decimal)) and not isinstance(value, bool),
                 "boolean": isinstance(value, bool),
                 "list": isinstance(value, list)}[kind]
         if good and "values" in spec:
@@ -956,6 +969,8 @@ class Analysis:
 
     def data(self, path):
         value = self.files[path]
+        if value is None:
+            raise GitError("could not read base blob: " + path)
         return value.encode() if isinstance(value, str) else value
 
     def size(self, path):
@@ -1871,9 +1886,14 @@ def source_root(view, ident):
         return view.sources[external.partition(":")[0]].get("ostf")
 
 
+def item_kind(view, ident):
+    return view.vocabulary["types"][view.items[ident]["type"]]["kind"]
+
+
 def review_item(view, ident):
     row = view.item_row(ident, True)
     item = view.items[ident]
+    row["kind"] = item_kind(view, ident)
     for field in ("section", "aliases", "attributes"):
         if field in item:
             row[field] = item[field]
@@ -1892,12 +1912,11 @@ def review_view(view, starts, unresolved=()):
     # belongs to a more specific control. Do not expand its other targets.
     links = []
     evidence = set()
-    types = view.vocabulary["types"]
     for ident in items:
         for link in view.incoming.get(ident, ()):
             source = link["source"]
             if not link["anchor"] and source not in items:
-                if link["type"] != "verifies" or types[view.items[source]["type"]]["kind"] != "verification":
+                if link["type"] != "verifies" or item_kind(view, source) != "verification":
                     continue
                 evidence.add(source)
             links.append(link)
@@ -1935,6 +1954,8 @@ def review_causes(base, current):
         if ident in modified:
             old, new = item_fields(base.items[ident]), item_fields(current.items[ident])
             fields = [f for f in CHANGE_FIELDS if old.get(f) != new.get(f)]
+        if item_kind(base, ident) != item_kind(current, ident):
+            fields.append("kind")
         if (ident in base.risk) != (ident in current.risk):
             fields.append("riskRelevant")
         if source_root(base, ident) != source_root(current, ident):
@@ -1958,6 +1979,30 @@ def review_base(base, current, rev):
     starts = causes.keys()
     return {"ostf": "0.3", "base": rev, "causes": causes, "before": review_view(base, starts),
             "current": review_view(current, starts)}
+
+
+def review_json(value, pretty=False):
+    """Keep finite Decimal attributes as exact JSON numbers. All strings,
+    including keys, go through the standard encoder."""
+    def encode(node, depth):
+        if isinstance(node, Decimal):
+            if not node.is_finite():
+                raise ValueError("non-finite attribute")
+            return str(node)
+        if not isinstance(node, (list, dict)) or not node:
+            return json.dumps(node, ensure_ascii=False, allow_nan=False)
+        if isinstance(node, list):
+            left, right = "[", "]"
+            rows = (encode(element, depth + 1) for element in node)
+        else:
+            left, right = "{", "}"
+            rows = (json.dumps(k, ensure_ascii=False) + ": " + encode(v, depth + 1) for k, v in node.items())
+        if not pretty:
+            return left + ", ".join(rows) + right
+        pad = "\n" + "  " * depth
+        return left + pad + "  " + ("," + pad + "  ").join(rows) + pad + right
+
+    return encode(value, 0)
 
 
 def text_review(result):
@@ -1991,6 +2036,8 @@ def text_review(result):
         lines.extend("  " + json.dumps(line) for line in text_diagnostics(view))
         for item in view["items"]:
             flags = [item["type"]]
+            if item["type"] not in DEFAULT_TYPES:
+                flags.append(item["kind"])
             if item["status"] != "accepted":
                 flags.append(item["status"])
             if item["riskRelevant"]:
@@ -1998,7 +2045,7 @@ def text_review(result):
             lines.append(f"  {item['id']} [{', '.join(flags)}]")
             for field in ("title", "text", "rationale", "section", "aliases", "attributes", "external", "sourceRoot", "revision"):
                 if field in item:
-                    lines.append(f"    | {field} " + json.dumps(item[field], ensure_ascii=False))
+                    lines.append(f"    | {field} " + review_json(item[field]))
         for link in view["links"]:
             lines.append("  " + identity(link))
         if name == "current":
@@ -2047,12 +2094,19 @@ class Tree(dict):
     def __init__(self, root):
         super().__init__()
         self.root = pathlib.Path(os.path.realpath(root))
-        for directory, dirs, names in os.walk(self.root):
-            dirs[:] = sorted(d for d in dirs if d != ".git" and not os.path.islink(os.path.join(directory, d)))
-            for name in names:
-                full = os.path.join(directory, name)
-                if os.path.isfile(full) and not os.path.islink(full):
-                    dict.__setitem__(self, pathlib.Path(full).relative_to(self.root).as_posix(), None)
+        # os.walk and isfile can silently omit inaccessible entries, turning a
+        # failed comparison into an apparent adoption. Propagate listing and
+        # stat failures, and never descend through a symlink.
+        pending = [self.root]
+        while pending:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    mode = entry.stat(follow_symlinks=False).st_mode
+                    if stat.S_ISDIR(mode) and entry.name != ".git":
+                        pending.append(entry.path)
+                    elif stat.S_ISREG(mode):
+                        path = pathlib.Path(entry.path).relative_to(self.root).as_posix()
+                        dict.__setitem__(self, path, None)
 
     def _checked(self, path):
         dict.__getitem__(self, path)
@@ -2128,6 +2182,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "review" and args.target == "":
         parser.error("review needs a nonempty target")
+    try:
+        return execute(args)
+    except (OSError, GitError) as error:
+        print(error, file=sys.stderr)
+        return 2
+
+
+def execute(args):
     cwd = pathlib.Path(os.path.realpath(os.getcwd()))
     target = getattr(args, "target", None)
     # F.3: an anchor TARGET is a path relative to the working directory and selects the
@@ -2143,11 +2205,7 @@ def main(argv=None):
         if looks_like_anchor and full.parent != cwd:
             # F.3: a path-shaped alias in the working root wins even when the
             # corresponding file is covered by a different root.
-            try:
-                analysis = Analysis(Tree(root)) if root else None
-            except OSError as error:
-                print(error, file=sys.stderr)
-                return 2
+            analysis = Analysis(Tree(root)) if root else None
             if analysis is None or target not in analysis.names:
                 covering = find_root(full.parent)
                 if covering != root:
@@ -2164,13 +2222,9 @@ def main(argv=None):
         if not args.base or (args.base_tree is not None and not args.base_tree.is_dir()):
             print("--base needs a nonempty REV, and --base-tree a directory: a checkout of REV at this root", file=sys.stderr)
             return 2
-    try:
-        if analysis is None:
-            analysis = Analysis(Tree(root))
-        return _run(args, analysis, target, anchor, root)
-    except (OSError, GitError) as error:
-        print(error, file=sys.stderr)
-        return 2
+    if analysis is None:
+        analysis = Analysis(Tree(root))
+    return _run(args, analysis, target, anchor, root)
 
 
 class GitError(Exception):
@@ -2312,6 +2366,11 @@ def git_view(root, rev):
     batch = io.BytesIO(_git(root, "cat-file", "--batch", stdin=("\n".join(blobs.values()) + "\n").encode()))
     for name in blobs:
         header = batch.readline().split()
+        if header == [blobs[name].encode(), b"missing"]:
+            # A partial clone may omit unrelated assets. Fail only if analysis
+            # actually reads this path, while preserving its existence.
+            files[name] = None
+            continue
         if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
             raise GitError("could not read base blob: " + name)
         files[name] = batch.read(int(header[2]))
@@ -2334,7 +2393,7 @@ def _run(args, analysis, target, anchor, root):
             result, resolved = review_base(base, analysis, args.base), True
         else:
             result, resolved = review(analysis, target, anchor, spell)
-        print(json.dumps(result, indent=2, ensure_ascii=False) if args.format == "json" else text_review(result).rstrip())
+        print(review_json(result, pretty=True) if args.format == "json" else text_review(result).rstrip())
         return int(not resolved or analysis.failed() or (base is not None and base.failed()))
     if args.command == "check":
         if base:
