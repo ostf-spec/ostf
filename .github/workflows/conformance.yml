@@ -54,9 +54,16 @@ jobs:
         with:
           root: draft/0.3/example
           sarif: ${{ github.event_name == 'push' && 'true' || 'false' }}
+      - name: Give the edited and broken examples a local comparison branch
+        run: |
+          cp -R draft/0.3/example "$RUNNER_TEMP/baseline"
+          git -C "$RUNNER_TEMP/baseline" init -q -b baseline
+          git -C "$RUNNER_TEMP/baseline" add -A
+          git -C "$RUNNER_TEMP/baseline" -c user.name=OSTF -c user.email=fixture@example.org commit -qm "Original example"
+          git clone -q "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/edited"
+          git clone -q "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/broken"
       - name: Change a linked body in a copy of the example
         run: |
-          cp -R draft/0.3/example "$RUNNER_TEMP/edited"
           sed -i 's/return ErrRefundTooLarge/return ErrNeedsApproval/' "$RUNNER_TEMP/edited/refund.go"
       - name: Check the edited copy with the action
         id: edited
@@ -64,12 +71,12 @@ jobs:
         uses: ./
         with:
           root: ${{ runner.temp }}/edited
+          base: baseline
           sarif: "false"
       - name: The action passes on a changed definition alone
         run: test "${{ steps.edited.outcome }}" = success && test "${{ steps.edited.outputs.exit-code }}" = 0
       - name: Break a link in a copy of the example
         run: |
-          cp -R draft/0.3/example "$RUNNER_TEMP/broken"
           sed -i 's/func CheckRefundLimit(/func CheckRefundCap(/' "$RUNNER_TEMP/broken/refund.go"
       - name: Check the broken copy with the action
         id: broken
@@ -77,6 +84,7 @@ jobs:
         uses: ./
         with:
           root: ${{ runner.temp }}/broken
+          base: baseline
           sarif: "false"
       - name: The action fails on a broken link
         run: test "${{ steps.broken.outcome }}" = failure && test "${{ steps.broken.outputs.exit-code }}" = 1
