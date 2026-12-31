@@ -4,7 +4,7 @@ import unittest
 from report import export_assets, resolve_asset
 
 
-class ReportTests(unittest.TestCase):
+class TestReport(unittest.TestCase):
     def test_approved(self):
         self.assertEqual(export_assets({"logo": b"a", "signature": b"b", "other": b"c"}),
                          {"logo": b"a", "signature": b"b"})

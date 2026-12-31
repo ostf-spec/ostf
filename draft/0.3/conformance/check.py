@@ -125,7 +125,56 @@ def scripted_history(case, directory):
     return checkout, ids
 
 
+def check_offline_git(run):
+    """Exercise the actual Git processes, with a local-only promisor remote."""
+    with tempfile.TemporaryDirectory() as temp:
+        root = pathlib.Path(temp)
+        repo = root / "history"
+        repo.mkdir()
+
+        def git(directory, *args):
+            return subprocess.run(["git", "-C", str(directory), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                   "-c", "commit.gpgsign=false", *args], env=dict(os.environ, GIT_ALLOW_PROTOCOL="file"),
+                                  capture_output=True, check=True).stdout
+
+        git(repo, "init", "-q")
+        git(repo, "config", "uploadpack.allowFilter", "true")
+        for wording in ("Old", "New"):
+            (repo / "trace.yaml").write_text('ostf: "0.3"\nitems: [{id: R, text: ' + wording + ', code: [app]}]\n')
+            (repo / "app").write_text(wording)
+            git(repo, "add", ".")
+            git(repo, "commit", "-qm", wording)
+        for kind in ("blob:none", "tree:0"):
+            clone = root / kind.split(":")[0]
+            git(root, "clone", "-q", "--filter=" + kind, repo.as_uri(), str(clone))
+
+            def missing():
+                out = git(clone, "rev-list", "--objects", "--missing=print", "HEAD~1")
+                return {line for line in out.splitlines() if line.startswith(b"?")}
+
+            before = missing()
+            assert before, f"Git fixture failed to omit {kind}"
+            for command in ("review", "check"):
+                code, out = run(clone, command, "--base", "HEAD~1", "--format", "json")
+                assert code == 2 and not out, f"{command} accepted an unavailable {kind} baseline"
+            assert run(clone, "context", "app", "--format", "json")[0] == 2, "history requires a missing object"
+            assert missing() == before, "Git reads must not fetch missing history"
+
+        code, out = run(repo, "review", "--base", "HEAD~1", "--format", "json")
+        assert code == 0 and json.loads(out)["causes"] == {"R": {"fields": ["text"], "anchors": ["app"]}}
+        # A real missing path, including pathspec characters, still means adoption.
+        adopted = repo / "new[1]"
+        adopted.mkdir()
+        (adopted / "trace.yaml").write_text('ostf: "0.3"\nitems: [{id: R, text: Adopt}]\n')
+        code, out = run(adopted, "review", "--base", "HEAD", "--format", "json")
+        assert code == 0 and json.loads(out)["causes"] == {"R": {"item": "added"}}, "absent subdirectory"
+
+
 def check_reviews(cases):
+    schemas = {name: load(DRAFT / "schema" / name) for name in ("review.schema.json", "result.schema.json", "trace.schema.json")}
+    by_id = {schema["$id"]: schema for schema in schemas.values()}
+    validate = fastjsonschema.compile(schemas["review.schema.json"], handlers={"https": by_id.__getitem__}, use_default=False)
+
     def summary(view):
         return {"starts": view["starts"], "items": [i["id"] for i in view["items"]],
                 "links": [reader.identity(l) for l in view["links"]], "tests": view["tests"], "codes": codes(view)}
@@ -138,16 +187,37 @@ def check_reviews(cases):
         else:
             result = reader.review_base(reader.Analysis(case["base"]), current, case["rev"])
             got = {name: summary(result[name]) for name in ("before", "current")}
+            got["causes"] = result["causes"]
+            assert set(result["causes"]) == set(got["before"]["starts"]) | set(got["current"]["starts"])
+            if case["id"].startswith("review-attribute-") and result["causes"]:
+                text = reader.text_review(result)
+                assert text.count("| attributes") == 2 and "before (" in text, "typed historical values"
+            if case["id"].startswith("review-owner-"):
+                for view, files in (("before", case["base"]), ("current", case["files"])):
+                    owner = reader.parse_yaml(files["trace.yaml"].encode())["sources"]["spec"].get("ostf")
+                    assert result[view]["items"][0].get("sourceRoot") == owner, "owning root of this revision"
+            if case["id"] == "review-code-edit":
+                assert 'R changed anchor "app"' in reader.text_review(result), "explain unchanged graph rows"
+        validate(result)
+        if "full" in case:
+            # Compare JSON types as well as values. Only messages, hints and
+            # reader-specific diagnostics are outside this expectation.
+            for view in (result["before"], result["current"]):
+                view["diagnostics"] = [{k: v for k, v in d.items() if k not in ("message", "hint")}
+                                       for d in view["diagnostics"] if not d["code"].startswith(reader.OWN_PREFIX)]
+            assert json.dumps(result, sort_keys=True) == json.dumps(case["full"], sort_keys=True), case["id"]
         assert got == case["expect"], f"{case['id']}:\n got {got}\nwant {case['expect']}"
 
     # All seven starting points should return the same eight links. Keep
     # the risk flag on the control, even when the query starts at the clause.
     export = reader.Analysis(reader.Tree(EXPORT))
+    assert {d["name"] for d in export.parsed["test_report.py"]["definitions"] if d["test"]} == {
+        "TestReport.test_approved", "TestReport.test_remote"}, "the export example uses Annex C.1 test identities"
     expected = load(EXPORT / "review.json")
     for target, start in [
         ("R-PDF", "R-PDF"), ("ASVS-SSRF", "ASVS-SSRF"), ("T-FETCH", "T-FETCH"),
         ("report.py#export_assets", "R-PDF"), ("report.py#resolve_asset", "C-LOCAL"),
-        ("test_report.py#ReportTests.test_approved", "R-PDF"), ("test_report.py#ReportTests.test_remote", "C-LOCAL"),
+        ("test_report.py#TestReport.test_approved", "R-PDF"), ("test_report.py#TestReport.test_remote", "C-LOCAL"),
     ]:
         result, resolved = reader.review(export, target)
         assert resolved and result == {**expected, "target": target, "current": {**expected["current"], "starts": [start]}}, target
@@ -371,8 +441,11 @@ def check():
 
     # Annex F command line: exit codes, root selection and TARGET kept as given.
     script = str(HERE / "reader.py")
+    cli_count = 0
 
     def run(cwd, *args):
+        nonlocal cli_count
+        cli_count += 1
         done = subprocess.run([sys.executable, script, *args], cwd=cwd, capture_output=True, text=True)
         return done.returncode, done.stdout
 
@@ -399,6 +472,23 @@ def check():
         trace.write_text(trace.read_text().replace('revision: "8"', 'revision: "8\\nforged"'))
         code, out = run(tree, "review", "R-PDF")
         assert code == 0 and '| revision "8\\nforged"' in out, "one line per quoted field"
+        for separator in (r"\u0085", r"\u2028", r"\u2029"):
+            trace.write_text((EXPORT / "trace.yaml").read_text().replace('revision: "7"', f'revision: "8{separator}forged"'))
+            code, out = run(tree, "review", "R-PDF")
+            assert code == 0 and f'    | revision "8{separator}forged"' in out.splitlines(), "escaped Unicode boundary"
+    with tempfile.TemporaryDirectory() as temp:
+        tree = pathlib.Path(temp)
+        (tree / "svc").mkdir()
+        (tree / "trace.yaml").write_text('ostf: "0.3"\nitems: [{id: R, text: Rule, aliases: [svc/CLAUSE, /tickets/7]}]\n')
+        (tree / "svc/trace.yaml").write_text('ostf: "0.3"\nitems: [{id: W, text: Inner, code: [CLAUSE, other]}]\n')
+        for name in ("CLAUSE", "other"):
+            (tree / "svc" / name).touch()
+        for command in ("review", "context"):
+            for target, expected in (("svc/CLAUSE", "R"), ("/tickets/7", "R"), ("svc/other", "W")):
+                code, out = run(tree, command, target, "--format", "json")
+                result = json.loads(out)
+                view = result.get("current", result)
+                assert code == 0 and [i["id"] for i in view["items"]] == [expected], (command, target)
     code, out = run(DRAFT, "context", "example/refund.go#CheckRefundLimit", "--format", "json")
     assert code == 0 and json.loads(out)["context"] == "example/refund.go#CheckRefundLimit", "TARGET kept as given"
     assert [i["id"] for i in json.loads(out)["items"]] == ["N-REFUNDS", "R-REFUND-LIMIT", "RISK-REFUND-ABUSE"], "root from TARGET"
@@ -470,6 +560,7 @@ def check():
         valid_sarif(json.loads(out), "check --format sarif")
     # check --base REV reads the base view from Git when no base tree is given.
     if shutil.which("git"):
+        check_offline_git(run)
         with tempfile.TemporaryDirectory() as temp:
             repo = pathlib.Path(temp)
             git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *a],
@@ -487,7 +578,7 @@ def check():
             assert run(repo / "svc", "check", "--base", "--nope")[0] == 2, "an option-like revision exits 2"
             code, out = run(repo / "svc", "review", "--base", "HEAD", "--format", "json")
             assert code == 0 and json.loads(out)["current"]["starts"] == ["R-A"], "review from Git"
-    counts["commandLine"] = 29
+    counts["commandLine"] = cli_count
 
     # Annex F.3: change information, from scripted Git histories run through the command line. Each commit has
     # its own subject, and every commit identifier in the output, whole or cut to 12 characters, is replaced by

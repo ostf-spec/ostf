@@ -182,6 +182,10 @@ func TestSchemas(t *testing.T) {
 
 // cases holds the parts of conformance/cases.json that the Go checks read.
 type cases struct {
+	Reviews []struct {
+		ID   string `json:"id"`
+		Full any    `json:"full"`
+	} `json:"reviews"`
 	Checks []struct {
 		ID     string            `json:"id"`
 		Files  map[string]string `json:"files"`
@@ -219,6 +223,23 @@ func TestSchemaCases(t *testing.T) {
 				t.Fatalf("valid %v; want %v: %v", err == nil, c.Valid, err)
 			}
 		})
+	}
+}
+
+func TestReviewCasesFitSchema(t *testing.T) {
+	schema := validator(t, "review.schema.json")
+	checked := 0
+	for _, c := range readCases(t).Reviews {
+		if c.Full == nil {
+			continue
+		}
+		if err := schema.Validate(c.Full); err != nil {
+			t.Errorf("%s: %v", c.ID, err)
+		}
+		checked++
+	}
+	if checked < 3 {
+		t.Errorf("only %d full comparison cases checked", checked)
 	}
 }
 

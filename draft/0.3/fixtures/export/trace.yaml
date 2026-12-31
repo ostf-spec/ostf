@@ -10,7 +10,7 @@ items:
     revision: "7"
     text: Include the available logo and signature in the PDF export.
     code: [report.py#export_assets]
-    tests: [test_report.py#ReportTests.test_approved]
+    tests: [test_report.py#TestReport.test_approved]
   - id: T-FETCH
     type: threat
     text: An image reference makes the server fetch an internal URL.
@@ -24,7 +24,7 @@ items:
     controls: [T-FETCH]
     addresses: [ASVS-SSRF]
     code: [report.py#resolve_asset]
-    tests: [test_report.py#ReportTests.test_remote]
+    tests: [test_report.py#TestReport.test_remote]
   - id: V-RENDER
     type: verification
     text: Inspect the renderer configuration for disabled network access.

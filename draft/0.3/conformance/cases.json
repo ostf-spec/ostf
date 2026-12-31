@@ -1,7 +1,7 @@
 {
  "suite": {
-  "version": 3,
-  "sha256": "422a14b06c07ae1038098714454bab24997e54a7bc6c2a508fefe1bbba1230a2"
+  "version": 4,
+  "sha256": "35443586f92b6c3e30546f01f1d10827f900daeed77bb32c374fe36b553f09aa"
  },
  "checks": [
   {
@@ -7302,6 +7302,202 @@
      ]
     }
    }
+  },
+  {
+   "id": "impact-attribute-false-to-0",
+   "requirements": [
+    "OSTF-114",
+    "Annex D.3",
+    "Annex F.3"
+   ],
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: false}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 0}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "codes": [],
+    "impact": {
+     "base": "main",
+     "coverage": "direct",
+     "changed": [],
+     "contexts": [],
+     "items": {
+      "added": [],
+      "changed": [
+       "R"
+      ],
+      "removed": []
+     },
+     "links": {
+      "added": [],
+      "removed": []
+     },
+     "tests": [
+      "unit"
+     ]
+    }
+   }
+  },
+  {
+   "id": "impact-attribute-0-to-false",
+   "requirements": [
+    "OSTF-114",
+    "Annex D.3",
+    "Annex F.3"
+   ],
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 0}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: false}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "codes": [],
+    "impact": {
+     "base": "main",
+     "coverage": "direct",
+     "changed": [],
+     "contexts": [],
+     "items": {
+      "added": [],
+      "changed": [
+       "R"
+      ],
+      "removed": []
+     },
+     "links": {
+      "added": [],
+      "removed": []
+     },
+     "tests": [
+      "unit"
+     ]
+    }
+   }
+  },
+  {
+   "id": "impact-attribute-true-to-1",
+   "requirements": [
+    "OSTF-114",
+    "Annex D.3",
+    "Annex F.3"
+   ],
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: true}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 1}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "codes": [],
+    "impact": {
+     "base": "main",
+     "coverage": "direct",
+     "changed": [],
+     "contexts": [],
+     "items": {
+      "added": [],
+      "changed": [
+       "R"
+      ],
+      "removed": []
+     },
+     "links": {
+      "added": [],
+      "removed": []
+     },
+     "tests": [
+      "unit"
+     ]
+    }
+   }
+  },
+  {
+   "id": "impact-attribute-1-to-true",
+   "requirements": [
+    "OSTF-114",
+    "Annex D.3",
+    "Annex F.3"
+   ],
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 1}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: true}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "codes": [],
+    "impact": {
+     "base": "main",
+     "coverage": "direct",
+     "changed": [],
+     "contexts": [],
+     "items": {
+      "added": [],
+      "changed": [
+       "R"
+      ],
+      "removed": []
+     },
+     "links": {
+      "added": [],
+      "removed": []
+     },
+     "tests": [
+      "unit"
+     ]
+    }
+   }
+  },
+  {
+   "id": "impact-attribute-1-to-1.0",
+   "requirements": [
+    "OSTF-114",
+    "Annex D.3",
+    "Annex F.3"
+   ],
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 1}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 1.0}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "codes": [],
+    "impact": {
+     "base": "main",
+     "coverage": "direct",
+     "changed": [],
+     "contexts": [],
+     "items": {
+      "added": [],
+      "changed": [],
+      "removed": []
+     },
+     "links": {
+      "added": [],
+      "removed": []
+     },
+     "tests": []
+    }
+   }
   }
  ],
  "histories": [
@@ -7626,6 +7822,41 @@
      "a.go#F implements R-A": [
       "two",
       "one"
+     ]
+    }
+   }
+  },
+  {
+   "id": "history-boolean-to-zero",
+   "requirements": [
+    "OSTF-114",
+    "Annex F.3"
+   ],
+   "commits": [
+    {
+     "subject": "one",
+     "files": {
+      "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: false}, tests: [unit]}]\n",
+      "unit": ""
+     }
+    },
+    {
+     "subject": "two",
+     "files": {
+      "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 0}, tests: [unit]}]\n",
+      "unit": ""
+     }
+    }
+   ],
+   "run": [
+    "context",
+    "R"
+   ],
+   "expect": {
+    "changes": {
+     "unit verifies R": [
+      "one",
+      "two"
      ]
     }
    }
@@ -8435,7 +8666,8 @@
      "links": [],
      "tests": [],
      "diagnostics": []
-    }
+    },
+    "causes": {}
    },
    "valid": false
   },
@@ -8462,7 +8694,8 @@
      "links": [],
      "tests": [],
      "diagnostics": []
-    }
+    },
+    "causes": {}
    },
    "valid": false
   },
@@ -8509,9 +8742,219 @@
      "links": [],
      "tests": [],
      "diagnostics": []
-    }
+    },
+    "causes": {}
    },
    "valid": true
+  },
+  {
+   "id": "schema-review-duplicate-start",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "target": "R",
+    "current": {
+     "starts": [
+      "R",
+      "R"
+     ],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-duplicate-test",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "target": "R",
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [
+      "unit",
+      "unit"
+     ],
+     "diagnostics": []
+    }
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-history-sourceChangedIn",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "target": "R",
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [
+      {
+       "source": "unit",
+       "target": "R",
+       "type": "verifies",
+       "attributes": {},
+       "origin": "declared",
+       "sourceChangedIn": "abc"
+      }
+     ],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-history-targetChangedIn",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "target": "R",
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [
+      {
+       "source": "unit",
+       "target": "R",
+       "type": "verifies",
+       "attributes": {},
+       "origin": "declared",
+       "targetChangedIn": "abc"
+      }
+     ],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-missing-causes",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "base": "main",
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-target-with-causes",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "target": "R",
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    },
+    "causes": {}
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-empty-cause",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "base": "main",
+    "causes": {
+     "R": {}
+    },
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-duplicate-field",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "base": "main",
+    "causes": {
+     "R": {
+      "fields": [
+       "text",
+       "text"
+      ]
+     }
+    },
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": false
   }
  ],
  "reviews": [
@@ -8724,6 +9167,13 @@
       "unit"
      ],
      "codes": []
+    },
+    "causes": {
+     "R": {
+      "anchors": [
+       "app"
+      ]
+     }
     }
    }
   },
@@ -8765,7 +9215,8 @@
      "links": [],
      "tests": [],
      "codes": []
-    }
+    },
+    "causes": {}
    }
   },
   {
@@ -8822,6 +9273,13 @@
       "unit"
      ],
      "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "revision"
+      ]
+     }
     }
    }
   },
@@ -8865,6 +9323,23 @@
       "unit"
      ],
      "codes": []
+    },
+    "causes": {
+     "C": {
+      "item": "added",
+      "anchors": [
+       "guard",
+       "unit"
+      ],
+      "addedLinks": [
+       "C refines R",
+       "guard implements C",
+       "unit verifies C"
+      ]
+     },
+     "R": {
+      "item": "added"
+     }
     }
    }
   },
@@ -8920,6 +9395,13 @@
       "unit"
      ],
      "codes": []
+    },
+    "causes": {
+     "C": {
+      "removedLinks": [
+       "C refines R"
+      ]
+     }
     }
    }
   },
@@ -8969,6 +9451,20 @@
       "now"
      ],
      "codes": []
+    },
+    "causes": {
+     "R": {
+      "anchors": [
+       "now",
+       "previous"
+      ],
+      "removedLinks": [
+       "previous verifies R"
+      ],
+      "addedLinks": [
+       "now verifies R"
+      ]
+     }
     }
    }
   },
@@ -9009,6 +9505,17 @@
      "links": [],
      "tests": [],
      "codes": []
+    },
+    "causes": {
+     "R": {
+      "item": "removed",
+      "anchors": [
+       "previous"
+      ],
+      "removedLinks": [
+       "previous verifies R"
+      ]
+     }
     }
    }
   },
@@ -9127,7 +9634,8 @@
      "links": [],
      "tests": [],
      "codes": []
-    }
+    },
+    "causes": {}
    }
   },
   {
@@ -9255,6 +9763,927 @@
      "codes": [
       "NESTED_ROOT",
       "NESTED_ROOT_FAILED"
+     ]
+    },
+    "causes": {}
+   }
+  },
+  {
+   "id": "review-attribute-false-to-0",
+   "requirements": [
+    "OSTF-114",
+    "Annex F.3",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 0}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: false}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "attributes"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "review-attribute-0-to-false",
+   "requirements": [
+    "OSTF-114",
+    "Annex F.3",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: false}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 0}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "attributes"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "review-attribute-true-to-1",
+   "requirements": [
+    "OSTF-114",
+    "Annex F.3",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 1}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: true}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "attributes"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "review-attribute-1-to-true",
+   "requirements": [
+    "OSTF-114",
+    "Annex F.3",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: true}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 1}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "attributes"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "review-attribute-1-to-1.0",
+   "requirements": [
+    "OSTF-114",
+    "Annex F.3",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 1.0}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, attributes: {critical: 1}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "causes": {}
+   }
+  },
+  {
+   "id": "review-profile-kind",
+   "requirements": [
+    "OSTF-120",
+    "OSTF-121",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nprofile: p.yaml\nitems:\n  - {id: X, type: issue, text: Failure}\n  - {id: C, type: control, text: Guard, handles: [X], tests: [unit, stale]}\n",
+    "unit": "",
+    "p.yaml": "ostf: \"0.3\"\ntypes:\n  issue: {kind: risk}\nlinks:\n  handles: {from: [control], to: [issue]}\n"
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nprofile: p.yaml\nitems:\n  - {id: X, type: issue, text: Failure}\n  - {id: C, type: control, text: Guard, handles: [X], tests: [unit, stale]}\n",
+    "unit": "",
+    "p.yaml": "ostf: \"0.3\"\ntypes:\n  issue: {kind: statement}\nlinks:\n  handles: {from: [control], to: [issue]}\n"
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "C"
+     ],
+     "items": [
+      "C",
+      "X"
+     ],
+     "links": [
+      "C handles X",
+      "stale verifies C",
+      "unit verifies C"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": [
+      "BROKEN_LINK"
+     ]
+    },
+    "current": {
+     "starts": [
+      "C"
+     ],
+     "items": [
+      "C",
+      "X"
+     ],
+     "links": [
+      "C handles X",
+      "stale verifies C",
+      "unit verifies C"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": [
+      "BROKEN_LINK"
+     ]
+    },
+    "causes": {
+     "C": {
+      "fields": [
+       "riskRelevant"
+      ]
+     }
+    }
+   },
+   "full": {
+    "ostf": "0.3",
+    "base": "main",
+    "causes": {
+     "C": {
+      "fields": [
+       "riskRelevant"
+      ]
+     }
+    },
+    "before": {
+     "starts": [
+      "C"
+     ],
+     "items": [
+      {
+       "id": "C",
+       "type": "control",
+       "status": "accepted",
+       "riskRelevant": false,
+       "text": "Guard"
+      },
+      {
+       "id": "X",
+       "type": "issue",
+       "status": "accepted",
+       "riskRelevant": false,
+       "text": "Failure"
+      }
+     ],
+     "links": [
+      {
+       "source": "C",
+       "type": "handles",
+       "target": "X",
+       "attributes": {},
+       "origin": "declared"
+      },
+      {
+       "source": "stale",
+       "type": "verifies",
+       "target": "C",
+       "attributes": {},
+       "origin": "declared"
+      },
+      {
+       "source": "unit",
+       "type": "verifies",
+       "target": "C",
+       "attributes": {},
+       "origin": "declared"
+      }
+     ],
+     "tests": [
+      "unit"
+     ],
+     "diagnostics": [
+      {
+       "code": "BROKEN_LINK",
+       "severity": "error",
+       "file": "trace.yaml",
+       "subject": "stale"
+      }
+     ]
+    },
+    "current": {
+     "starts": [
+      "C"
+     ],
+     "items": [
+      {
+       "id": "C",
+       "type": "control",
+       "status": "accepted",
+       "riskRelevant": true,
+       "text": "Guard"
+      },
+      {
+       "id": "X",
+       "type": "issue",
+       "status": "accepted",
+       "riskRelevant": false,
+       "text": "Failure"
+      }
+     ],
+     "links": [
+      {
+       "source": "C",
+       "type": "handles",
+       "target": "X",
+       "attributes": {},
+       "origin": "declared"
+      },
+      {
+       "source": "stale",
+       "type": "verifies",
+       "target": "C",
+       "attributes": {},
+       "origin": "declared"
+      },
+      {
+       "source": "unit",
+       "type": "verifies",
+       "target": "C",
+       "attributes": {},
+       "origin": "declared"
+      }
+     ],
+     "tests": [
+      "unit"
+     ],
+     "diagnostics": [
+      {
+       "code": "BROKEN_LINK",
+       "severity": "error",
+       "file": "trace.yaml",
+       "subject": "stale"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "review-owner-a-to-b",
+   "requirements": [
+    "OSTF-113",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {spec: {\"url\": \"https://example.org/{id}\", \"ostf\": \"ostf://github.com/org/b\"}}\nitems: [{id: R, external: spec:42, revision: \"1\", tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {spec: {\"url\": \"https://example.org/{id}\", \"ostf\": \"ostf://github.com/org/a\"}}\nitems: [{id: R, external: spec:42, revision: \"1\", tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "sourceRoot"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "review-owner-a-to-none",
+   "requirements": [
+    "OSTF-113",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {spec: {\"url\": \"https://example.org/{id}\"}}\nitems: [{id: R, external: spec:42, revision: \"1\", tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {spec: {\"url\": \"https://example.org/{id}\", \"ostf\": \"ostf://github.com/org/a\"}}\nitems: [{id: R, external: spec:42, revision: \"1\", tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "sourceRoot"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "review-owner-none-to-a",
+   "requirements": [
+    "OSTF-113",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {spec: {\"url\": \"https://example.org/{id}\", \"ostf\": \"ostf://github.com/org/a\"}}\nitems: [{id: R, external: spec:42, revision: \"1\", tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {spec: {\"url\": \"https://example.org/{id}\"}}\nitems: [{id: R, external: spec:42, revision: \"1\", tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "sourceRoot"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "review-display-url-only",
+   "requirements": [
+    "OSTF-113",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {spec: {\"url\": \"https://example.net/{id}\", \"ostf\": \"ostf://github.com/org/a\"}}\nitems: [{id: R, external: spec:42, revision: \"1\", tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {spec: {\"url\": \"https://example.org/{id}\", \"ostf\": \"ostf://github.com/org/a\"}}\nitems: [{id: R, external: spec:42, revision: \"1\", tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "causes": {}
+   }
+  },
+  {
+   "id": "review-metadata",
+   "requirements": [
+    "OSTF-114",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, aliases: [private], section: private, attributes: {boundaries: [private]}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, aliases: [public], section: public, attributes: {boundaries: [public]}, tests: [unit]}]\n",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "causes": {
+     "R": {
+      "fields": [
+       "aliases",
+       "attributes",
+       "section"
+      ]
+     }
+    }
+   },
+   "full": {
+    "ostf": "0.3",
+    "base": "main",
+    "causes": {
+     "R": {
+      "fields": [
+       "aliases",
+       "attributes",
+       "section"
+      ]
+     }
+    },
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      {
+       "id": "R",
+       "type": "requirement",
+       "text": "Rule",
+       "status": "accepted",
+       "riskRelevant": false,
+       "aliases": [
+        "public"
+       ],
+       "section": "public",
+       "attributes": {
+        "boundaries": [
+         "public"
+        ]
+       }
+      }
+     ],
+     "links": [
+      {
+       "source": "unit",
+       "type": "verifies",
+       "target": "R",
+       "attributes": {},
+       "origin": "declared"
+      }
+     ],
+     "tests": [
+      "unit"
+     ],
+     "diagnostics": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      {
+       "id": "R",
+       "type": "requirement",
+       "text": "Rule",
+       "status": "accepted",
+       "riskRelevant": false,
+       "aliases": [
+        "private"
+       ],
+       "section": "private",
+       "attributes": {
+        "boundaries": [
+         "private"
+        ]
+       }
+      }
+     ],
+     "links": [
+      {
+       "source": "unit",
+       "type": "verifies",
+       "target": "R",
+       "attributes": {},
+       "origin": "declared"
+      }
+     ],
+     "tests": [
+      "unit"
+     ],
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "id": "review-direct-inspection-without-siblings",
+   "requirements": [
+    "Annex M.2"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems:\n  - {id: R, aliases: [clause], text: Feature, code: [app], tests: [unit]}\n  - {id: C, type: control, text: Rule, refines: [R], controls: [T], code: [guard], tests: [unit]}\n  - {id: V, type: verification, text: Inspect, verifies: [R, Other], tests: [evidence]}\n  - {id: T, type: threat, text: Risk}\n  - {id: Other, text: Other, controls: [T], code: [other], tests: [elsewhere]}\n",
+    "app": "",
+    "unit": "",
+    "guard": "",
+    "other": "",
+    "elsewhere": "",
+    "evidence": ""
+   },
+   "target": "guard",
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [
+      "C"
+     ],
+     "items": [
+      "C",
+      "R",
+      "T",
+      "V"
+     ],
+     "links": [
+      "C controls T",
+      "C refines R",
+      "V verifies R",
+      "app implements R",
+      "evidence verifies V",
+      "guard implements C",
+      "unit verifies C",
+      "unit verifies R"
+     ],
+     "tests": [
+      "evidence",
+      "unit"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-descendant-failure",
+   "requirements": [
+    "OSTF-102",
+    "Annex M.1",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: []\n",
+    "app/trace.yaml": "ostf: \"0.3\"\nitems: []\n",
+    "app/sub/trace.yaml": "ostf: \"0.3\"\nitems: [{id: BAD, text: Broken, refines: [NONE]}]\n"
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: []\n"
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": [
+      "NESTED_ROOT",
+      "NESTED_ROOT_FAILED"
+     ]
+    },
+    "causes": {}
+   },
+   "full": {
+    "ostf": "0.3",
+    "base": "main",
+    "causes": {},
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": [
+      {
+       "code": "NESTED_ROOT",
+       "severity": "info",
+       "file": "app/sub/trace.yaml"
+      },
+      {
+       "code": "NESTED_ROOT",
+       "severity": "info",
+       "file": "app/trace.yaml"
+      },
+      {
+       "code": "NESTED_ROOT_FAILED",
+       "severity": "error",
+       "file": "app/sub/trace.yaml"
+      },
+      {
+       "code": "NESTED_ROOT_FAILED",
+       "severity": "error",
+       "file": "app/trace.yaml"
+      }
      ]
     }
    }

@@ -37,7 +37,7 @@ def fanout(n):
 def main():
     example = reader.Analysis(reader.Tree(EXPORT))
     for target in ("R-PDF", "T-FETCH", "ASVS-SSRF", "report.py#export_assets", "report.py#resolve_asset",
-                   "test_report.py#ReportTests.test_approved", "test_report.py#ReportTests.test_remote"):
+                   "test_report.py#TestReport.test_approved", "test_report.py#TestReport.test_remote"):
         direct, ok = reader.context(example, target)
         review, resolved = reader.review(example, target)
         view = review["current"]

@@ -1696,7 +1696,12 @@ def _file_text(view, path):
 
 def item_fields(item):
     """Annex D.3, Annex F.3: what is compared when an item changes."""
-    return {key: item[key] for key in CHANGE_FIELDS if key in item}
+    fields = {key: item[key] for key in CHANGE_FIELDS if key in item}
+    if "attributes" in fields:
+        # Python equates True with 1. OSTF-114 distinguishes booleans from
+        # numbers, while allowing the same number to be written as 1 or 1.0.
+        fields["attributes"] = {k: (isinstance(v, bool), v) for k, v in fields["attributes"].items()}
+    return fields
 
 
 def anchor_text(path, symbol, data):
@@ -1826,10 +1831,17 @@ def base_diagnostics(base, current):
                 for d in current.diagnostics:
                     if hint and d["code"] == "BROKEN_LINK" and d.get("subject") == link["source"] and d.get("file") == link["file"]:
                         d["hint"] = hint
-    for d in [d for d in current.diagnostics if d["code"] == "NESTED_ROOT"]:
-        directory = d["file"][:-len("/trace.yaml")]
+    # Each root lists every descendant. Evaluate each once and propagate failures
+    # to enclosing roots, whose own check --base would also exit 1 (OSTF-102).
+    roots = [d["file"][:-len("/trace.yaml")] for d in current.diagnostics if d["code"] == "NESTED_ROOT"]
+    failed = set()
+    for directory in roots:
         if Analysis(nested_view(current.files, directory)).failed():
-            current.report("NESTED_ROOT_FAILED", d["file"], message=f"the nested root {directory}/ fails its own check",
+            failed.add(directory)
+            failed.update(map(str, pathlib.PurePosixPath(directory).parents))
+    for directory in roots:
+        if directory in failed:
+            current.report("NESTED_ROOT_FAILED", directory + "/trace.yaml", message=f"the nested root {directory}/ fails its own check",
                            hint=f"run check with --root {directory}")
 
 
@@ -1852,19 +1864,51 @@ def check_base(base, current, rev):
 
 # --- bidirectional review (Annex M) -----------------------------------------
 
+def source_root(view, ident):
+    """OSTF-113 owner as declared locally. Display URLs have no identity."""
+    external = view.items[ident].get("external")
+    if external:
+        return view.sources[external.partition(":")[0]].get("ostf")
+
+
+def review_item(view, ident):
+    row = view.item_row(ident, True)
+    item = view.items[ident]
+    for field in ("section", "aliases", "attributes"):
+        if field in item:
+            row[field] = item[field]
+    owner = source_root(view, ident)
+    if owner is not None:
+        row["sourceRoot"] = owner
+    return row
+
+
 def review_view(view, starts, unresolved=()):
-    """M.2: dependents first, then reasons. Never turn back at a shared parent."""
+    """M.2: dependents, then reasons, then direct evidence only."""
     starts = starts & view.items.keys()
     dependents = view.walk(starts, reverse=True)
     items = view.walk(dependents)
-    # Each link has exactly one target. An incoming item link from outside
-    # the selection would re-open a shared parent to unrelated siblings.
-    links = [l for i in items for l in view.incoming.get(i, ()) if l["anchor"] or l["source"] in items]
+    # A verification of a reason is relevant even when the implementation
+    # belongs to a more specific control. Do not expand its other targets.
+    links = []
+    evidence = set()
+    types = view.vocabulary["types"]
+    for ident in items:
+        for link in view.incoming.get(ident, ()):
+            source = link["source"]
+            if not link["anchor"] and source not in items:
+                if link["type"] != "verifies" or types[view.items[source]["type"]]["kind"] != "verification":
+                    continue
+                evidence.add(source)
+            links.append(link)
+    for ident in evidence:
+        links.extend(l for l in view.incoming.get(ident, ()) if l["anchor"])
+    items.update(evidence)
     links.sort(key=lambda l: l["identity"])
     tests = {l["source"] for l in links if l["anchor"] and l["type"] == "verifies" and l["status"] == "ok"}
     return {
         "starts": sorted(starts),
-        "items": [view.item_row(i, True) for i in sorted(items)],
+        "items": [review_item(view, i) for i in sorted(items)],
         "links": [view.link_row(l) for l in links],
         "tests": sorted(tests, key=str.encode),
         "diagnostics": [*unresolved, *view.diagnostics],
@@ -1876,20 +1920,43 @@ def review(current, target, anchor=None, spell=lambda path: path):
     return {"ostf": "0.3", "target": target, "current": review_view(current, starts, errors)}, not (errors or current.stopped)
 
 
+def review_causes(base, current):
+    """M.1: explain every start, including changes outside the direct diff."""
+    if base.stopped or current.stopped:
+        return {}
+    changed, items, links = changes(base, current)
+    causes = {}
+    for action in ("added", "removed"):
+        for ident in items[action]:
+            causes[ident] = {"item": action}
+    modified = set(items["changed"])
+    for ident in base.items.keys() & current.items.keys():
+        fields = []
+        if ident in modified:
+            old, new = item_fields(base.items[ident]), item_fields(current.items[ident])
+            fields = [f for f in CHANGE_FIELDS if old.get(f) != new.get(f)]
+        if (ident in base.risk) != (ident in current.risk):
+            fields.append("riskRelevant")
+        if source_root(base, ident) != source_root(current, ident):
+            fields.append("sourceRoot")
+        if fields:
+            causes[ident] = {"fields": sorted(fields)}
+    for anchor in sorted(changed):
+        for ident in changed[anchor]:
+            causes.setdefault(ident, {}).setdefault("anchors", []).append(anchor)
+    for view, action in ((base, "removed"), (current, "added")):
+        for key in links[action]:
+            link = view.links[key]
+            owner = link["target"] if link["anchor"] else link["source"]
+            causes.setdefault(owner, {}).setdefault(action + "Links", []).append(key)
+    return dict(sorted(causes.items()))
+
+
 def review_base(base, current, rev):
     base_diagnostics(base, current)
-    starts = set()
-    if not base.stopped and not current.stopped:
-        changed, items, links = changes(base, current)
-        for group in (*items.values(), *changed.values()):
-            starts.update(group)
-        # An item owns its outgoing item links and its incoming anchors.
-        # Follow a removed edge in the old view only, even if both IDs survive.
-        for view, keys in ((base, links["removed"]), (current, links["added"])):
-            for key in keys:
-                link = view.links[key]
-                starts.add(link["target"] if link["anchor"] else link["source"])
-    return {"ostf": "0.3", "base": rev, "before": review_view(base, starts),
+    causes = review_causes(base, current)
+    starts = causes.keys()
+    return {"ostf": "0.3", "base": rev, "causes": causes, "before": review_view(base, starts),
             "current": review_view(current, starts)}
 
 
@@ -1897,6 +1964,14 @@ def text_review(result):
     """Keep free text visibly quoted, including multiline revisions and diagnostics."""
     lines = []
     current = result["current"]
+    for ident, cause in result.get("causes", {}).items():
+        if "item" in cause:
+            lines.append(f"{ident} {cause['item']}")
+        if "fields" in cause:
+            lines.append(f"{ident} changed " + ", ".join(cause["fields"]))
+        for key, label in (("anchors", "changed anchor"), ("removedLinks", "removed link"), ("addedLinks", "added link")):
+            for value in cause.get(key, ()):
+                lines.append(f"{ident} {label} " + json.dumps(value, ensure_ascii=False))
     for name in ("before", "current"):
         if name not in result:
             continue
@@ -1907,7 +1982,8 @@ def text_review(result):
             label = "before (changed or removed rows)"
             items = {i["id"]: i for i in current["items"]}
             links = {identity(l): l for l in current["links"]}
-            view = {**view, "items": [i for i in view["items"] if items.get(i["id"]) != i],
+            view = {**view, "items": [i for i in view["items"] if items.get(i["id"]) != i
+                                     or "attributes" in result["causes"].get(i["id"], {}).get("fields", ())],
                     "links": [l for l in view["links"] if links.get(identity(l)) != l]}
             if not (view["items"] or view["links"] or view["diagnostics"]):
                 continue
@@ -1920,14 +1996,16 @@ def text_review(result):
             if item["riskRelevant"]:
                 flags.append("risk-relevant")
             lines.append(f"  {item['id']} [{', '.join(flags)}]")
-            for field in ("title", "text", "rationale", "external", "revision"):
+            for field in ("title", "text", "rationale", "section", "aliases", "attributes", "external", "sourceRoot", "revision"):
                 if field in item:
                     lines.append(f"    | {field} " + json.dumps(item[field], ensure_ascii=False))
         for link in view["links"]:
             lines.append("  " + identity(link))
         if name == "current":
             lines.append("tests to consider: " + (" ".join(map(escape, view["tests"])) or "(none)"))
-    return "\n".join(lines) + "\n"
+    # YAML escapes can introduce Unicode line boundaries in fields, anchor
+    # names and link attributes. Keep each output row on one physical line.
+    return ("\n".join(lines) + "\n").translate({0x85: r"\u0085", 0x2028: r"\u2028", 0x2029: r"\u2029"})
 
 
 # --- SARIF (Annex H) --------------------------------------------------------
@@ -2057,10 +2135,23 @@ def main(argv=None):
     path = target.partition("#")[0] if target is not None else None
     full = pathlib.Path(os.path.normpath(cwd / path)) if path else None
     looks_like_anchor = full is not None
+    analysis = None
     if args.root:
         root = pathlib.Path(os.path.realpath(args.root)) if (args.root / "trace.yaml").is_file() else None
     else:
-        root = find_root(full.parent if looks_like_anchor else cwd)
+        root = find_root(cwd)
+        if looks_like_anchor and full.parent != cwd:
+            # F.3: a path-shaped alias in the working root wins even when the
+            # corresponding file is covered by a different root.
+            try:
+                analysis = Analysis(Tree(root)) if root else None
+            except OSError as error:
+                print(error, file=sys.stderr)
+                return 2
+            if analysis is None or target not in analysis.names:
+                covering = find_root(full.parent)
+                if covering != root:
+                    root, analysis = covering, None
     if root is None:
         where = "the working directory" if args.root or not looks_like_anchor or full.parent == cwd else \
             f"the directory of {path} (paths are relative to the working directory)"
@@ -2074,7 +2165,8 @@ def main(argv=None):
             print("--base needs a nonempty REV, and --base-tree a directory: a checkout of REV at this root", file=sys.stderr)
             return 2
     try:
-        analysis = Analysis(Tree(root))
+        if analysis is None:
+            analysis = Analysis(Tree(root))
         return _run(args, analysis, target, anchor, root)
     except (OSError, GitError) as error:
         print(error, file=sys.stderr)
@@ -2088,10 +2180,30 @@ class GitError(Exception):
 def _git(root, *args, stdin=None):
     """Git's plumbing in `root`, which runs no hooks, filters or repository code."""
     import subprocess
-    done = subprocess.run(["git", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-C", str(root), *args], input=stdin, capture_output=True)
+    # All reads, including first-parent history, must stay offline. Forbid
+    # transports as well for Git versions predating GIT_NO_LAZY_FETCH.
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_OPTIONAL_LOCKS="0")
+    done = subprocess.run(["git", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-C", str(root), *args],
+                          input=stdin, capture_output=True, env=env)
     if done.returncode != 0:
         raise GitError(f"git {args[0]}: {done.stderr.decode(errors='replace').strip()}")
     return done.stdout
+
+
+def _git_blobs(root, prefix, commit, path=None):
+    """The blobs beneath the root in a commit, or the one at `path`, by path relative to the root;
+    symbolic links are skipped, as views skip them."""
+    where = [prefix + path] if path is not None else [prefix] if prefix else []
+    listing = _git(root, "ls-tree", "-z", "--full-tree", *([] if path is not None else ["-r"]),
+                   "--end-of-options", commit, *where)
+    found = {}
+    for entry in listing.split(b"\0"):
+        meta, _, name = entry.partition(b"\t")
+        fields = meta.split()
+        name = name.decode("utf-8", "surrogateescape")
+        if len(fields) == 3 and fields[1] == b"blob" and fields[0] != b"120000" and name.startswith(prefix):
+            found[name[len(prefix):]] = fields[2].decode()
+    return found
 
 
 class History:
@@ -2116,11 +2228,12 @@ class History:
         self.commits = []
         try:
             self.prefix = _git(self.root, "rev-parse", "--show-prefix").decode().removesuffix("\n")
-            log = _git(self.root, "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--no-ext-diff",
-                       "--name-only", "-z", "--format=%x01%H", "HEAD", "--")
-            shallow = pathlib.Path(_git(self.root, "rev-parse", "--git-path", "shallow").decode().removesuffix("\n"))
+            _git(self.root, "rev-parse", "--verify", "--quiet", "HEAD")
         except (GitError, OSError):
-            return
+            return  # Outside Git or before the first commit.
+        log = _git(self.root, "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--no-ext-diff",
+                   "--name-only", "-z", "--format=%x01%H", "HEAD", "--")
+        shallow = pathlib.Path(_git(self.root, "rev-parse", "--git-path", "shallow").decode().removesuffix("\n"))
         shallow = shallow if shallow.is_absolute() else pathlib.Path(self.root) / shallow
         self.shallow = set(shallow.read_text().split()) if shallow.is_file() else set()
         for chunk in log.split(b"\x01")[1:]:
@@ -2155,25 +2268,8 @@ class History:
             graph = self._graph(commit)
             return item_fields(graph.items[side]) if side in graph.items else None
         path, symbol = split_anchor(side)
-        found = self._list(commit, path)
+        found = _git_blobs(self.root, self.prefix, commit, path)
         return anchor_text(path, symbol, self.blob(found[path]) if path in found else None)
-
-    def _list(self, commit, path=None):
-        """The blobs beneath the root in a commit, or the one at `path`, by path relative to the root;
-        symbolic links are skipped, as views skip them."""
-        where = [self.prefix + path] if path is not None else [self.prefix] if self.prefix else []
-        try:
-            listing = _git(self.root, "ls-tree", "-z", "--full-tree", *([] if path is not None else ["-r"]), "--end-of-options", commit, *where)
-        except GitError:
-            return {}
-        found = {}
-        for entry in listing.split(b"\0"):
-            meta, _, name = entry.partition(b"\t")
-            fields = meta.split()
-            name = name.decode("utf-8", "surrogateescape")
-            if len(fields) == 3 and fields[1] == b"blob" and fields[0] != b"120000" and name.startswith(self.prefix):
-                found[name[len(self.prefix):]] = fields[2].decode()
-        return found
 
     def blob(self, name):
         if name not in self.blobs:
@@ -2183,7 +2279,7 @@ class History:
 
     def _graph(self, commit):
         if commit not in self.graphs:
-            self.graphs[commit] = Analysis(GitFiles(self, self._list(commit)), items_only=True)
+            self.graphs[commit] = Analysis(GitFiles(self, _git_blobs(self.root, self.prefix, commit)), items_only=True)
         return self.graphs[commit]
 
 
@@ -2202,35 +2298,19 @@ def git_view(root, rev):
     """The files under `root` at Git revision `rev`, by path relative to root, read with Git's
     plumbing commands, which run no hooks, filters or repository code. A revision without the
     root's directory gives an empty view (Annex D.3)."""
-    import subprocess
-
-    def git(*args, stdin=None):
-        done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(root), *args], input=stdin, capture_output=True)
-        if done.returncode != 0:
-            raise GitError(f"git {args[0]}: {done.stderr.decode(errors='replace').strip()}")
-        return done.stdout
-
     try:
-        prefix = git("rev-parse", "--show-prefix").decode().removesuffix("\n").removesuffix("/")
-        commit = git("rev-parse", "--verify", "--quiet", "--end-of-options", rev + "^{commit}").decode().strip()
+        prefix = _git(root, "rev-parse", "--show-prefix").decode().removesuffix("\n")
+        commit = _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", rev + "^{commit}").decode().strip()
     except (GitError, OSError) as error:
         raise GitError(f"--base {rev} needs a Git checkout and a commit: {error}") from None
-    try:
-        listing = git("ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit + (":" + prefix if prefix else "^{tree}"))
-    except GitError:
+    # A literal path filter returns no entries for a new directory. Failure to
+    # read an existing tree instead raises GitError and cannot look like adoption.
+    blobs = _git_blobs(root, prefix, commit)
+    if not blobs:
         return {}
-    names, objects = [], []
-    for entry in listing.split(b"\0"):
-        meta, _, name = entry.partition(b"\t")
-        fields = meta.split()
-        if len(fields) == 3 and fields[1] == b"blob" and fields[0] != b"120000":
-            names.append(name.decode("utf-8", "surrogateescape"))
-            objects.append(fields[2])
     files = {}
-    # Read each blob once. Slicing off the entire remaining batch per file
-    # made comparisons quadratic in the size of the checkout.
-    batch = io.BytesIO(git("cat-file", "--batch", stdin=b"\n".join(objects) + b"\n") if objects else b"")
-    for name in names:
+    batch = io.BytesIO(_git(root, "cat-file", "--batch", stdin=("\n".join(blobs.values()) + "\n").encode()))
+    for name in blobs:
         header = batch.readline().split()
         if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
             raise GitError("could not read base blob: " + name)

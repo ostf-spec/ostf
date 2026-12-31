@@ -41,3 +41,21 @@ All seven reviews matched the expected five items, eight links and two bound tes
 **Repository check.** With the default [10,000-file generator](../draft/0.3/conformance/generate_tree.py), commit a baseline, edit only the text of `R-0000` and run `ostf review --base HEAD --format json`. A local end-to-end run took 4.7 s and selected `R-0000` and its refinement `R-0001`, 12 links and two tests, with no diagnostics.
 
 **Limits.** The review spans one root and follows declared or tagged links. Missing declarations, a stale external copy, or an undocumented dependency can still hide relevant work. Only a second implementation and independently reviewed data can test whether the rules generalize. The Python and Go checks here validate the reference implementation and schemas, respectively.
+
+## Review follow-up for suite version 4
+
+The first review exposed changes for which an empty selection was misleading. The acceptance test now also requires an explicit reason for every starting ID, an offline error for an unreadable base, and a manual inspection attached to a selected requirement even when a more specific control was the starting point.
+
+| Question | Observed on the revised reader |
+| --- | --- |
+| Can a comparison silently skip security changes? | Tests for boolean versus number, changed ownership and a change in computed risk relevance all select the affected item. Changing a URL used only for display has no effect. |
+| Can a reviewer identify the change? | `causes` names the field, anchor or link. The selected items show both versions of the typed attributes and owning root when present. |
+| Can the reader compare without fetching? | Both filtered Git clones kept their missing objects. Missing blobs and trees gave exit 2. A new directory in a readable checkout was treated as adoption. |
+| Does review keep the graph small? | An inspection shared by two requirements was included from the resolver side. The other requirement and the other control of the same threat were excluded. |
+| What stayed compatible? | Wire version 0.3, all 26 Core requirements, the minimal example and 476 differential summaries. Correcting typed comparisons, alias precedence, nested failures and unavailable Git history changes earlier incorrect results. Annex M comparison clients must read the new `causes` member. |
+
+The [suite](../draft/0.3/conformance/README.md) now has 31 review cases, 30 direct impact cases, nine histories and 46 schema cases. Three full before/current comparisons exercise item details, origins, risk flags and diagnostic locations. All seven PDF entry points still yielded five items, eight links and two test candidates.
+
+On the same four-CPU development environment, 31 interleaved selections took a median 10.48 ms for 1,000 controls and 28.75 ms for 2,000 (2.74 times). The latter took 1.46 s with in-memory parsing and JSON encoding. One file on that graph took 0.22 ms, and a fresh export command took 285 ms. The 10,000-file Git comparison above took 4.84 s and returned exactly `{"R-0000":{"fields":["text"]}}` as its causes, two items, 12 links and two tests. These measurements meet the stated selection targets. Timing differences across runs also reflect machine load.
+
+The remaining release gate in [OSTF-170](../draft/0.3/ostf.md#OSTF-170) requires an independently maintained implementation and evidence of real use by two organizations. The regression checks and review of this draft do not establish either condition.

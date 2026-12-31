@@ -26,14 +26,18 @@ python3 -m unittest -v
 
 The three starting points return the same five items and eight links in this example. Compare [the JSON](review.json) with the [review rules](../../ostf.md#Annex-M). In a larger graph, a shared threat can have several controls. Starting at that threat includes them all. Starting at a specific safeguard stays on its branch.
 
-In a copy of this directory, change only `revision: "7"` to `revision: "8"` in [trace.yaml](trace.yaml). Run these commands with the original checkout as the base:
+Make two sibling copies of this directory named `original` and `edited`. In `edited/trace.yaml` change only `revision: "7"` to `revision: "8"`. Run both commands from `edited`. The reader uses `../original` as the base and `main` as its label.
 
 ```sh
-ostf check --base main --base-tree /path/to/original/export
-ostf review --base main --base-tree /path/to/original/export
+ostf check --base main --base-tree ../original
+ostf review --base main --base-tree ../original
 ```
 
-In a Git checkout use `--base HEAD` without `--base-tree` for an uncommitted edit. Direct impact lists the feature test. The review also reaches the control test and the manual inspection. Read the before and current revisions, check the approved source, and decide which checks to run. A name in the output is never evidence of execution.
+If you edit the tracked fixture in place in a Git checkout, use `--base HEAD` without `--base-tree` for the uncommitted edit. Direct impact lists the feature test. The review also reaches the control test and the manual inspection. Read the before and current revisions, check the approved source, and decide which checks to run. A name in the output is never evidence of execution.
+
+For a machine-readable comparison add `--format json`. The `causes` entry for `R-PDF` lists `revision`. To see a code-only cause, restore the original trace and change the body of `resolve_asset` in the edited copy. The `anchors` list for `C-LOCAL` identifies `report.py#resolve_asset` even though the recorded links stayed the same.
+
+If a manual inspection applies to the entire clause, move `V-RENDER` to `verifies: [R-PDF]`. A review starting at the resolver still includes the inspection. Other controls that happen to share the threat stay outside this review.
 
 ## Adapt it
 

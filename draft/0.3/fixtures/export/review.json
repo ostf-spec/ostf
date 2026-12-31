@@ -23,10 +23,10 @@
       {"source": "V-RENDER", "type": "verifies", "target": "C-LOCAL", "attributes": {}, "origin": "declared"},
       {"source": "report.py#export_assets", "type": "implements", "target": "R-PDF", "attributes": {}, "origin": "declared"},
       {"source": "report.py#resolve_asset", "type": "implements", "target": "C-LOCAL", "attributes": {}, "origin": "declared"},
-      {"source": "test_report.py#ReportTests.test_approved", "type": "verifies", "target": "R-PDF", "attributes": {}, "origin": "declared"},
-      {"source": "test_report.py#ReportTests.test_remote", "type": "verifies", "target": "C-LOCAL", "attributes": {}, "origin": "declared"}
+      {"source": "test_report.py#TestReport.test_approved", "type": "verifies", "target": "R-PDF", "attributes": {}, "origin": "declared"},
+      {"source": "test_report.py#TestReport.test_remote", "type": "verifies", "target": "C-LOCAL", "attributes": {}, "origin": "declared"}
     ],
-    "tests": ["test_report.py#ReportTests.test_approved", "test_report.py#ReportTests.test_remote"],
+    "tests": ["test_report.py#TestReport.test_approved", "test_report.py#TestReport.test_remote"],
     "diagnostics": []
   }
 }
