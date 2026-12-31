@@ -1,7 +1,7 @@
 {
  "suite": {
-  "version": 2,
-  "sha256": "de3a5b5039eebf99d9efe97eb97d1614dcf211ec7123d48b46905ceb43b385d7"
+  "version": 3,
+  "sha256": "422a14b06c07ae1038098714454bab24997e54a7bc6c2a508fefe1bbba1230a2"
  },
  "checks": [
   {
@@ -8419,6 +8419,845 @@
     ]
    },
    "valid": true
+  },
+  {
+   "id": "schema-review-no-before",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "base": "main",
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-target-and-base",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "target": "R",
+    "base": "main",
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    },
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-bad-anchor",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "target": "R",
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [
+      "#f"
+     ],
+     "diagnostics": []
+    }
+   },
+   "valid": false
+  },
+  {
+   "id": "schema-review-empty-comparison",
+   "requirements": [
+    "Annex M.3"
+   ],
+   "schema": "review.schema.json",
+   "input": {
+    "ostf": "0.3",
+    "base": "main",
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "diagnostics": []
+    }
+   },
+   "valid": true
+  }
+ ],
+ "reviews": [
+  {
+   "id": "review-alias-shared-threat",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems:\n  - {id: R, aliases: [clause], text: Feature, code: [app], tests: [unit]}\n  - {id: C, type: control, text: Rule, refines: [R], controls: [T], code: [guard], tests: [unit]}\n  - {id: V, type: verification, text: Inspect, verifies: [C]}\n  - {id: T, type: threat, text: Risk}\n  - {id: Other, text: Other, controls: [T], code: [other], tests: [elsewhere]}\n",
+    "app": "",
+    "unit": "",
+    "guard": "",
+    "other": "",
+    "elsewhere": ""
+   },
+   "target": "clause",
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "C",
+      "R",
+      "T",
+      "V"
+     ],
+     "links": [
+      "C controls T",
+      "C refines R",
+      "V verifies C",
+      "app implements R",
+      "guard implements C",
+      "unit verifies C",
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-from-code",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems:\n  - {id: R, aliases: [clause], text: Feature, code: [app], tests: [unit]}\n  - {id: C, type: control, text: Rule, refines: [R], controls: [T], code: [guard], tests: [unit]}\n  - {id: V, type: verification, text: Inspect, verifies: [C]}\n  - {id: T, type: threat, text: Risk}\n  - {id: Other, text: Other, controls: [T], code: [other], tests: [elsewhere]}\n",
+    "app": "",
+    "unit": "",
+    "guard": "",
+    "other": "",
+    "elsewhere": ""
+   },
+   "target": "app",
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "C",
+      "R",
+      "T",
+      "V"
+     ],
+     "links": [
+      "C controls T",
+      "C refines R",
+      "V verifies C",
+      "app implements R",
+      "guard implements C",
+      "unit verifies C",
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-from-risk",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems:\n  - {id: R, aliases: [clause], text: Feature, code: [app], tests: [unit]}\n  - {id: C, type: control, text: Rule, refines: [R], controls: [T], code: [guard], tests: [unit]}\n  - {id: V, type: verification, text: Inspect, verifies: [C]}\n  - {id: T, type: threat, text: Risk}\n  - {id: Other, text: Other, controls: [T], code: [other], tests: [elsewhere]}\n",
+    "app": "",
+    "unit": "",
+    "guard": "",
+    "other": "",
+    "elsewhere": ""
+   },
+   "target": "T",
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [
+      "T"
+     ],
+     "items": [
+      "C",
+      "Other",
+      "R",
+      "T",
+      "V"
+     ],
+     "links": [
+      "C controls T",
+      "C refines R",
+      "Other controls T",
+      "V verifies C",
+      "app implements R",
+      "elsewhere verifies Other",
+      "guard implements C",
+      "other implements Other",
+      "unit verifies C",
+      "unit verifies R"
+     ],
+     "tests": [
+      "elsewhere",
+      "unit"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-code-edit",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems:\n  - {id: R, aliases: [clause], text: Feature, code: [app], tests: [unit]}\n  - {id: C, type: control, text: Rule, refines: [R], controls: [T], code: [guard], tests: [unit]}\n  - {id: V, type: verification, text: Inspect, verifies: [C]}\n  - {id: T, type: threat, text: Risk}\n  - {id: Other, text: Other, controls: [T], code: [other], tests: [elsewhere]}\n",
+    "app": "new",
+    "unit": "",
+    "guard": "",
+    "other": "",
+    "elsewhere": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems:\n  - {id: R, aliases: [clause], text: Feature, code: [app], tests: [unit]}\n  - {id: C, type: control, text: Rule, refines: [R], controls: [T], code: [guard], tests: [unit]}\n  - {id: V, type: verification, text: Inspect, verifies: [C]}\n  - {id: T, type: threat, text: Risk}\n  - {id: Other, text: Other, controls: [T], code: [other], tests: [elsewhere]}\n",
+    "app": "",
+    "unit": "",
+    "guard": "",
+    "other": "",
+    "elsewhere": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "C",
+      "R",
+      "T",
+      "V"
+     ],
+     "links": [
+      "C controls T",
+      "C refines R",
+      "V verifies C",
+      "app implements R",
+      "guard implements C",
+      "unit verifies C",
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "C",
+      "R",
+      "T",
+      "V"
+     ],
+     "links": [
+      "C controls T",
+      "C refines R",
+      "V verifies C",
+      "app implements R",
+      "guard implements C",
+      "unit verifies C",
+      "unit verifies R"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-unchanged",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems:\n  - {id: R, aliases: [clause], text: Feature, code: [app], tests: [unit]}\n  - {id: C, type: control, text: Rule, refines: [R], controls: [T], code: [guard], tests: [unit]}\n  - {id: V, type: verification, text: Inspect, verifies: [C]}\n  - {id: T, type: threat, text: Risk}\n  - {id: Other, text: Other, controls: [T], code: [other], tests: [elsewhere]}\n",
+    "app": "",
+    "unit": "",
+    "guard": "",
+    "other": "",
+    "elsewhere": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems:\n  - {id: R, aliases: [clause], text: Feature, code: [app], tests: [unit]}\n  - {id: C, type: control, text: Rule, refines: [R], controls: [T], code: [guard], tests: [unit]}\n  - {id: V, type: verification, text: Inspect, verifies: [C]}\n  - {id: T, type: threat, text: Risk}\n  - {id: Other, text: Other, controls: [T], code: [other], tests: [elsewhere]}\n",
+    "app": "",
+    "unit": "",
+    "guard": "",
+    "other": "",
+    "elsewhere": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-revision-only",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {doc: {}}\nitems:\n  - {id: R, external: doc:42, revision: \"2\"}\n  - {id: C, text: Rule, refines: [R], code: [guard], tests: [unit]}\n",
+    "guard": "",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {doc: {}}\nitems:\n  - {id: R, external: doc:42, revision: \"1\"}\n  - {id: C, text: Rule, refines: [R], code: [guard], tests: [unit]}\n",
+    "guard": "",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "C",
+      "R"
+     ],
+     "links": [
+      "C refines R",
+      "guard implements C",
+      "unit verifies C"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "C",
+      "R"
+     ],
+     "links": [
+      "C refines R",
+      "guard implements C",
+      "unit verifies C"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-adoption",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {doc: {}}\nitems:\n  - {id: R, external: doc:42, revision: \"2\"}\n  - {id: C, text: Rule, refines: [R], code: [guard], tests: [unit]}\n",
+    "guard": "",
+    "unit": ""
+   },
+   "base": {},
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "C",
+      "R"
+     ],
+     "items": [
+      "C",
+      "R"
+     ],
+     "links": [
+      "C refines R",
+      "guard implements C",
+      "unit verifies C"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-removed-refinement",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {doc: {}}\nitems:\n  - {id: R, external: doc:42, revision: \"1\"}\n  - {id: C, text: Rule, code: [guard], tests: [unit]}\n",
+    "guard": "",
+    "unit": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nsources: {doc: {}}\nitems:\n  - {id: R, external: doc:42, revision: \"1\"}\n  - {id: C, text: Rule, refines: [R], code: [guard], tests: [unit]}\n",
+    "guard": "",
+    "unit": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "C"
+     ],
+     "items": [
+      "C",
+      "R"
+     ],
+     "links": [
+      "C refines R",
+      "guard implements C",
+      "unit verifies C"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "C"
+     ],
+     "items": [
+      "C"
+     ],
+     "links": [
+      "guard implements C",
+      "unit verifies C"
+     ],
+     "tests": [
+      "unit"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-replaced-test",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, tests: [now]}]\n",
+    "now": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, tests: [previous]}]\n",
+    "previous": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "previous verifies R"
+     ],
+     "tests": [
+      "previous"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "now verifies R"
+     ],
+     "tests": [
+      "now"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-deleted-item",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: []\n"
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, tests: [previous]}]\n",
+    "previous": ""
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "previous verifies R"
+     ],
+     "tests": [
+      "previous"
+     ],
+     "codes": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-broken-and-unsupported",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, tests: [missing, a.xyz#F, ok]}]\n",
+    "ok": "",
+    "a.xyz": ""
+   },
+   "target": "R",
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [
+      "R"
+     ],
+     "items": [
+      "R"
+     ],
+     "links": [
+      "a.xyz#F verifies R",
+      "missing verifies R",
+      "ok verifies R"
+     ],
+     "tests": [
+      "ok"
+     ],
+     "codes": [
+      "BROKEN_LINK",
+      "UNSUPPORTED_LANGUAGE"
+     ]
+    }
+   }
+  },
+  {
+   "id": "review-unlinked",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: []\n",
+    "helper": ""
+   },
+   "target": "helper",
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-unknown",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: []\n"
+   },
+   "target": "MISSING",
+   "expect": {
+    "resolved": false,
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": [
+      "UNKNOWN_TARGET"
+     ]
+    }
+   }
+  },
+  {
+   "id": "review-failed-base",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: [{id: R, text: Rule, tests: [now]}]\n",
+    "now": ""
+   },
+   "base": {
+    "trace.yaml": "ostf: wrong"
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": [
+      "FORMAT_INVALID"
+     ]
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-profile-cycle",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nprofile: profile.yaml\nitems:\n  - {id: A, text: One, uses: [B]}\n  - {id: B, text: Two, uses: [A], tests: [t]}\n",
+    "t": "",
+    "profile.yaml": "ostf: \"0.3\"\nlinks: {uses: {from: [requirement], to: [requirement]}}\n"
+   },
+   "target": "t",
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [
+      "B"
+     ],
+     "items": [
+      "A",
+      "B"
+     ],
+     "links": [
+      "A uses B",
+      "B uses A",
+      "t verifies B"
+     ],
+     "tests": [
+      "t"
+     ],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-symbol-and-file",
+   "requirements": [
+    "Annex M.1",
+    "Annex M.2",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems:\n  - {id: A, text: One, code: [a.py]}\n  - {id: B, text: Two}\n",
+    "a.py": "# @req B\ndef f(): pass\n"
+   },
+   "target": "a.py#f",
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [
+      "A",
+      "B"
+     ],
+     "items": [
+      "A",
+      "B"
+     ],
+     "links": [
+      "a.py implements A",
+      "a.py#f implements B"
+     ],
+     "tests": [],
+     "codes": []
+    }
+   }
+  },
+  {
+   "id": "review-rejected-cycle",
+   "requirements": [
+    "OSTF-150",
+    "Annex M.2"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems:\n  - {id: A, text: Rule, refines: [B]}\n  - {id: B, text: Detail, refines: [A], tests: [t]}\n",
+    "t": ""
+   },
+   "target": "A",
+   "expect": {
+    "resolved": true,
+    "current": {
+     "starts": [
+      "A"
+     ],
+     "items": [
+      "A"
+     ],
+     "links": [],
+     "tests": [],
+     "codes": [
+      "LINK_CYCLE"
+     ]
+    }
+   }
+  },
+  {
+   "id": "review-nested-root",
+   "requirements": [
+    "OSTF-102",
+    "Annex M.3"
+   ],
+   "files": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: []\n",
+    "svc/trace.yaml": "ostf: \"0.3\"\nitems: [{id: BAD, text: Broken, refines: [NONE]}]\n"
+   },
+   "base": {
+    "trace.yaml": "ostf: \"0.3\"\nitems: []\n"
+   },
+   "rev": "main",
+   "expect": {
+    "before": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": []
+    },
+    "current": {
+     "starts": [],
+     "items": [],
+     "links": [],
+     "tests": [],
+     "codes": [
+      "NESTED_ROOT",
+      "NESTED_ROOT_FAILED"
+     ]
+    }
+   }
   }
  ],
  "notCovered": {

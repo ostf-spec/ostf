@@ -22,6 +22,7 @@ import reader
 
 HERE = pathlib.Path(__file__).resolve().parent
 DRAFT = HERE.parent
+EXPORT = DRAFT / "fixtures" / "export"
 VECTORS = HERE / "vectors"
 # The OASIS SARIF 2.1.0 schema (Errata 01), which run.py fetches and pins (Annex H).
 SARIF_SCHEMA = HERE.parents[2] / ".venv" / "sarif-schema-2.1.0.json"
@@ -36,11 +37,12 @@ def load(path):
 
 def suite_digest(cases):
     """What the suite asks of a reader, as one SHA-256: cases.json without its suite entry, the span vectors and
-    the example's expected outputs, each named and its bytes, in that order."""
+    the examples' expected outputs, each named and its bytes, in that order."""
     digest = hashlib.sha256()
     body = json.dumps({k: v for k, v in cases.items() if k != "suite"}, sort_keys=True).encode()
     parts = [("cases.json", body)] + [(f"vectors/{name}", (VECTORS / name).read_bytes()) for name in SPAN_VECTORS]
     parts += [(f"example/expected/{path.name}", path.read_bytes()) for path in sorted((DRAFT / "example" / "expected").iterdir())]
+    parts.append(("fixtures/export/review.json", (EXPORT / "review.json").read_bytes()))
     for name, data in parts:
         digest.update(name.encode() + b"\0" + data + b"\0")
     return digest.hexdigest()
@@ -123,6 +125,42 @@ def scripted_history(case, directory):
     return checkout, ids
 
 
+def check_reviews(cases):
+    def summary(view):
+        return {"starts": view["starts"], "items": [i["id"] for i in view["items"]],
+                "links": [reader.identity(l) for l in view["links"]], "tests": view["tests"], "codes": codes(view)}
+
+    for case in cases:
+        current = reader.Analysis(case["files"])
+        if "target" in case:
+            result, resolved = reader.review(current, case["target"])
+            got = {"resolved": resolved, "current": summary(result["current"])}
+        else:
+            result = reader.review_base(reader.Analysis(case["base"]), current, case["rev"])
+            got = {name: summary(result[name]) for name in ("before", "current")}
+        assert got == case["expect"], f"{case['id']}:\n got {got}\nwant {case['expect']}"
+
+    # All seven starting points should return the same eight links. Keep
+    # the risk flag on the control, even when the query starts at the clause.
+    export = reader.Analysis(reader.Tree(EXPORT))
+    expected = load(EXPORT / "review.json")
+    for target, start in [
+        ("R-PDF", "R-PDF"), ("ASVS-SSRF", "ASVS-SSRF"), ("T-FETCH", "T-FETCH"),
+        ("report.py#export_assets", "R-PDF"), ("report.py#resolve_asset", "C-LOCAL"),
+        ("test_report.py#ReportTests.test_approved", "R-PDF"), ("test_report.py#ReportTests.test_remote", "C-LOCAL"),
+    ]:
+        result, resolved = reader.review(export, target)
+        assert resolved and result == {**expected, "target": target, "current": {**expected["current"], "starts": [start]}}, target
+
+    # A recursive traversal would overflow the Python stack here.
+    rows = ['ostf: "0.3"', "items:", "  - {id: R0, text: Root}"]
+    rows.extend(f"  - {{id: R{i}, text: Detail, refines: [R{i-1}]}}" for i in range(1, 1201))
+    chain = reader.Analysis({"trace.yaml": "\n".join(rows)})
+    for target in ("R0", "R1200"):
+        result, resolved = reader.review(chain, target)
+        assert resolved and len(result["current"]["links"]) == 1200, "complete deep review"
+
+
 def check():
     for name, version in re.findall(r"^([A-Za-z0-9_-]+)==([^\s]+)", (HERE / "requirements.txt").read_text(), re.MULTILINE):
         assert importlib.metadata.version(name) == version, f"unexpected installed tool version: {name}"
@@ -186,11 +224,11 @@ def check():
     assert f"suite version {suite['version']}" in readme, "the conformance README states another suite version"
     # The claim cites the digest beside the version.
     assert f"suite version {suite['version']}, `suite.sha256` `{suite['sha256']}`" in readme, "the conformance README's claim cites another digest"
-    every = cases["checks"] + cases["contexts"] + cases["impacts"] + cases["histories"] + cases["sarif"] + cases["schemas"]
+    every = cases["checks"] + cases["contexts"] + cases["impacts"] + cases["histories"] + cases["sarif"] + cases["schemas"] + cases["reviews"]
     ids = [c["id"] for c in every]
     assert len(ids) == len(set(ids)), "duplicate case ID"
     # Each case and span vector names requirements the text defines, or annexes and sections it anchors.
-    named = lambda r: r in defined or (re.fullmatch(r"Annex [A-L](\.\d+)?", r) and f'<a id="{r.replace(" ", "-")}"></a>' in spec)
+    named = lambda r: r in defined or (re.fullmatch(r"Annex [A-M](\.\d+)?", r) and f'<a id="{r.replace(" ", "-")}"></a>' in spec)
     for case in every + [c for name in SPAN_VECTORS for c in load(VECTORS / name)]:
         for requirement in case["requirements"]:
             assert named(requirement), f"{case['id']}: unknown requirement {requirement}"
@@ -252,6 +290,8 @@ def check():
         named = {i for c in (got or {}).get("contexts", []) for i in c["items"]}
         assert {i["id"] for i in result["items"] if "text" in i} == {i for i in named if "text" in reader.Analysis(case["files"]).items[i]}, \
             f"{case['id']}: items with their text"
+    check_reviews(cases["reviews"])
+    counts["reviewCases"] = len(cases["reviews"])
     valid_sarif = sarif_validator()
     try:  # a nested rule of the schema, reached through its references, is enforced
         valid_sarif({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "x"}}, "results": [
@@ -337,6 +377,28 @@ def check():
         return done.returncode, done.stdout
 
     assert run(DRAFT / "example", "check")[0] == 0, "check exit 0"
+    code, out = run(EXPORT, "review", "R-PDF", "--format", "json")
+    assert code == 0 and json.loads(out) == load(EXPORT / "review.json"), "Annex M export fixture"
+    assert run(EXPORT, "review", "R-MISSING")[0] == 1, "unresolved review"
+    assert run(EXPORT, "review", "R-PDF", "--base", "main")[0] == 2, "mutually exclusive review arguments"
+    assert run(EXPORT, "review")[0] == 2, "missing review arguments"
+    with tempfile.TemporaryDirectory() as temp:
+        tree = pathlib.Path(temp) / "export"
+        shutil.copytree(EXPORT, tree)
+        trace = tree / "trace.yaml"
+        trace.write_text(trace.read_text().replace('revision: "7"', 'revision: "8"'))
+        code, out = run(tree, "review", "--base", "main", "--base-tree", str(EXPORT), "--format", "json")
+        result = json.loads(out)
+        want = load(EXPORT / "review.json")["current"]
+        assert code == 0 and result["before"] == want, "historical review"
+        next(i for i in want["items"] if i["id"] == "R-PDF")["revision"] = "8"
+        assert result["current"] == want, "revision-only review includes code, controls and tests"
+        text = reader.text_review(result)
+        assert text.index('revision "7"') < text.index("current from R-PDF") < text.index('revision "8"')
+        assert text.count("C-LOCAL controls T-FETCH") == 1, "no repeated edges in review text"
+        trace.write_text(trace.read_text().replace('revision: "8"', 'revision: "8\\nforged"'))
+        code, out = run(tree, "review", "R-PDF")
+        assert code == 0 and '| revision "8\\nforged"' in out, "one line per quoted field"
     code, out = run(DRAFT, "context", "example/refund.go#CheckRefundLimit", "--format", "json")
     assert code == 0 and json.loads(out)["context"] == "example/refund.go#CheckRefundLimit", "TARGET kept as given"
     assert [i["id"] for i in json.loads(out)["items"]] == ["N-REFUNDS", "R-REFUND-LIMIT", "RISK-REFUND-ABUSE"], "root from TARGET"
@@ -423,7 +485,9 @@ def check():
             found = json.loads(out)["impact"]
             assert [c["anchor"] for c in found["changed"]] == ["a.go#F"] and found["items"]["added"] == [], "check --base from Git"
             assert run(repo / "svc", "check", "--base", "--nope")[0] == 2, "an option-like revision exits 2"
-    counts["commandLine"] = 22
+            code, out = run(repo / "svc", "review", "--base", "HEAD", "--format", "json")
+            assert code == 0 and json.loads(out)["current"]["starts"] == ["R-A"], "review from Git"
+    counts["commandLine"] = 29
 
     # Annex F.3: change information, from scripted Git histories run through the command line. Each commit has
     # its own subject, and every commit identifier in the output, whole or cut to 12 characters, is replaced by

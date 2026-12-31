@@ -1,17 +1,17 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OSTF: Open Software Traceability Format
 
-**Working draft 0.3, 2026-10-27.** Wire version `ostf: "0.3"`. It is candidate text for OSTF 1.0; it is not 1.0 (see OSTF-170). The draft conformance cases in [conformance/](conformance/README.md) are passed by two readers, one in Python and one in Go, each written from this text without reference to the other.
+**Working draft 0.3, 2026-12-31.** Wire version `ostf: "0.3"`. It is candidate text for OSTF 1.0; it is not 1.0 (see OSTF-170). The [suite](conformance/README.md) includes separate cases for bidirectional review (Annex M). The earlier two-reader result for suite version 2 does not cover this annex.
 
 ## Abstract
 
-OSTF is a plain-text format that records why code exists. A repository declares its requirements, risks, threats, controls, design decisions and verifications as items with stable IDs, links each item to the functions that implement it and the tests that verify it. A person, tool or coding agent can answer three questions from the repository alone, for the intent the repository records and the links a reader of its languages binds: why does this code exist, which tests verify this requirement, and which items a change touches. OSTF specifies files, not tools. A four-line file is a complete, valid start.
+OSTF is a plain-text format that records why code exists. A repository gives requirements, risks, threats, controls, design decisions and verifications stable IDs. It links them to the functions and tests that carry them. Read the same links in either direction. From a function, find the rule it implements. From a revised rule, find its controls, code and checks. The answers depend on the links recorded and the languages a reader binds. A four-line file is a complete, valid start.
 
 ## 1. Introduction
 
 ### 1.1 Scope
 
-**OSTF-100 Scope.**<a id="OSTF-100"></a> OSTF specifies the serialized files that tools exchange: items, typed links, code and test identities and link origins, and, in an optional annex, observed coverage (Annex E). It does not specify how a tool stores, indexes, queries, presents or enforces that data; the optional command profile (Annex F) fixes only the names, inputs, outputs and exit codes of two commands. Dependency analysis, test selection beyond directly linked tests, user interfaces, synchronization with other systems, approvals, change policy, signatures and release decisions are outside OSTF. A tool MAY implement them and MAY keep its own data in `x-` extension keys (OSTF-104).
+**OSTF-100 Scope.**<a id="OSTF-100"></a> OSTF specifies the serialized files that tools exchange: items, typed links, code and test identities and link origins, and, in an optional annex, observed coverage (Annex E). The optional command profile (Annex F) and bidirectional review (Annex M) fix inputs and results. Storage, indexing and enforcement are tool choices. Dependency analysis, deciding which tests to execute, user interfaces, synchronization with other systems, approvals, change policy, signatures and release decisions are outside OSTF. A tool MAY implement them and MAY keep its own data in `x-` extension keys (OSTF-104).
 
 ### 1.2 Design rules (informative)
 
@@ -74,7 +74,9 @@ items:
     tests: [math_test.go#TestAdd]
 ```
 
-`math.go#Add` implements `R-ADD`; `math_test.go#TestAdd` verifies it. A tool that implements the optional command profile (Annex F) answers the questions of the abstract with `context` and `check`. When a change edits `Add`, `check --base` lists the definition beside the text of `R-ADD`, the test to run, and the last commits that changed each side; the pull request that shows them is where someone confirms that the two still match. A link says that the code serves the item, not that the test passed or the code is correct.
+`math.go#Add` implements `R-ADD`; `math_test.go#TestAdd` verifies it. The optional command profile (Annex F) defines `context` and `check`. When a change edits `Add`, `check --base` lists the definition beside the text of `R-ADD`, the test to run, and the last commits that changed each side; the pull request that shows them is where someone confirms that the two still match. A link says that the code serves the item, not that the test passed or the code is correct.
+
+Write each link once. With [Annex M](#Annex-M), `review math.go#Add` and `review R-ADD` both show the rule, implementation and test. If only the wording changes, `review --base main` shows the old and new rule beside those same links. This broader review leaves the direct impact of D.3 unchanged.
 
 The file set is small:
 
@@ -233,7 +235,7 @@ func CheckRefundLimit(r Refund, acct Account) error {
 
 **OSTF-160 Classes.**<a id="OSTF-160"></a> A Producer writes root, item and profile files that satisfy the schemas and every applicable rule of sections 3 to 6 for the vocabulary they declare. A Consumer reads every construct of sections 3 to 6, resolves IDs, aliases and item-declared links, validates anchors syntactically, reports origins and the diagnostics of OSTF-150; it does not bind symbols or tags. An Analyzer is a Consumer that additionally binds anchors and tags for at least one language annex against one selected source view; it names the annexes it implements and reports `UNSUPPORTED_LANGUAGE` for the rest.
 
-**OSTF-163 Claims.**<a id="OSTF-163"></a> A conformance claim names the class, this document by the date its header carries, the wire version, the schema identifiers, the language annexes, and the version of the conformance suite it passes, which `suite.version` in [conformance/cases.json](conformance/cases.json) records and the [conformance README](conformance/README.md#suite-version) states. Claims for the optional annexes, the derived links (Annex E), the SARIF mapping (Annex H), the command profile (Annex F) and the results for an index (Annex I), are separate. Passing a schema alone supports no claim.
+**OSTF-163 Claims.**<a id="OSTF-163"></a> A conformance claim names the class, this document by the date its header carries, the wire version, the schema identifiers, the language annexes, and the version of the conformance suite it passes, which `suite.version` in [conformance/cases.json](conformance/cases.json) records and the [conformance README](conformance/README.md#suite-version) states. Claim derived links (Annex E), the command profile (Annex F), SARIF (Annex H), results for an index (Annex I) and bidirectional review (Annex M) separately. Passing a schema alone supports no claim.
 
 **OSTF-164 Language annex requirements.**<a id="OSTF-164"></a> A language annex MUST define: which files it covers; its grammar, by name and pinned version, a file the grammar does not read being one the annex cannot parse; which files are test files and how a test's identity is written after `#`; the symbol grammar and how a symbol binds to definitions; the span of a definition; the comment syntax in which tags are recognized and the rule that binds a tag to a definition; and fixed vectors of sources with the full symbol and span text of every definition in them and the definitions that each symbol binds to. An annex is normative only when it is published with its vectors. Annexes A (Go), B (TypeScript and JavaScript) and C (Python) are the language annexes of this draft.
 
@@ -330,7 +332,7 @@ This annex satisfies OSTF-164 for Python. Its grammar is that of the Python 3.12
 | `TAG_UNBOUND` | error | OSTF-133 | A tag binds to no definition. |
 | `TAGS_NOT_BOUND` | info | OSTF-133 | Tags are on and this reader did not bind them. |
 
-**D.2 Result format.**<a id="Annex-D.2"></a> Implementations exchange results through this JSON document, whose shape [schema/result.schema.json](schema/result.schema.json) defines. A tool MAY present results in any other form; a result it submits for a conformance case, and the `json` output of Annex F, MUST take this form. For the [minimal fixture](fixtures/minimal/) with a mistyped tag `// @req R-AD` added above `Add`:
+**D.2 Result format.**<a id="Annex-D.2"></a> Implementations exchange results through this JSON document, whose shape [schema/result.schema.json](schema/result.schema.json) defines. A tool MAY present results in any other form; the `json` output of Annex F and results submitted for conformance cases MUST take this form, except that the optional review command uses the separate document of M.3. For the [minimal fixture](fixtures/minimal/) with a mistyped tag `// @req R-AD` added above `Add`:
 
 ```json
 {
@@ -476,7 +478,7 @@ An external item joins through the source table: when the source that its `exter
 
 ## Annex J (informative): execution evidence as in-toto attestations<a id="Annex-J"></a>
 
-OSTF names tests; it does not record that they ran. A project that needs portable, signable evidence can wrap a test run in an in-toto Statement with the Test Result predicate (`https://in-toto.io/attestation/test-result/v0.1`): the `subject` carries the `gitCommit` digest of the source view that was tested; `passedTests`, `failedTests` and `warnedTests` carry Go test identities exactly as they appear after `#` in OSTF test anchors; `configuration` references `trace.yaml` by `gitBlob` digest so a verifier knows which graph the run saw; and `url` points to the run. Signing the statement with DSSE gives the attribution that the files cannot. A passing attestation does not say that the code still satisfies its items, and a link does not say that its tests pass.
+OSTF names tests; it does not record that they ran. A project that needs portable, signable evidence can wrap a test run in an in-toto Statement with the Test Result predicate (`https://in-toto.io/attestation/test-result/v0.1`): the `subject` carries the `gitCommit` digest of the source view that was tested; `passedTests`, `failedTests` and `warnedTests` carry Go test identities exactly as they appear after `#` in OSTF test anchors; `configuration` references `trace.yaml` by `gitBlob` digest so a verifier knows which graph the run saw; and `url` points to the run. Signing the statement with DSSE gives the attribution that the files cannot. For other languages or duplicate test names, record how each runner name maps to a full path and symbol. Include the profile and included item files in the configuration when present. Keep manual decisions with their reviewer and revision. A passing attestation does not say that the code still satisfies its items, and a link does not say that its tests pass.
 
 ## Annex K: guidance for coding agents<a id="Annex-K"></a>
 
@@ -512,7 +514,7 @@ the pull request.
 
 **K.5 Writing.**<a id="Annex-K.5"></a> An unknown ID fails the check, an ID the user names included. When you write a new item, choose an ID with the project's prefix and a short slug, check that it does not exist, and leave its acceptance to the reviewer; two branches that choose the same ID surface `DUPLICATE_ID` on merge.
 
-**K.6 Rechecks.**<a id="Annex-K.6"></a> The pull request is the recheck: `check --base` shows each changed definition beside the text of the items it serves, and your summary says whether each still holds. A risk-relevant item is reviewed by a principal other than the one that changed its code (K.2).
+**K.6 Rechecks.**<a id="Annex-K.6"></a> The pull request is the recheck: `check --base` shows each changed definition beside the text of the items it serves, and your summary says whether each still holds. For a changed clause or a removed link, use [bidirectional review](#Annex-M) when available. Check the previous view for lost safeguards and use the current view to plan verification. A risk-relevant item is reviewed by a principal other than the one that changed its code (K.2).
 
 **K.7 No review state.**<a id="Annex-K.7"></a> Links carry no proposed or reviewed state, on purpose. The pull request is the review unit: `check --base` lists every item and link that a change adds or removes, `status: draft` marks an item awaiting acceptance, and who or what wrote a line is recorded by Git and, for agents, by Agent Trace (Annex L). A field saying that an agent proposed a link would repeat that record inside the files and go stale at merge.
 
@@ -527,7 +529,39 @@ the pull request.
 | SARIF 2.1.0 (OASIS) | Static analysis results | OSTF diagnostics can be emitted as SARIF (Annex H). |
 | Model Context Protocol | Tools that agents call | The command profile exposes `check` and `context` as MCP tools that return the JSON result (Annex F.4). |
 | in-toto attestation framework, Test Result predicate | Signed statements about artifacts | Execution evidence for OSTF test anchors (Annex J). |
+| [OWASP ASVS](https://github.com/OWASP/ASVS), [NIST OSCAL](https://github.com/usnistgov/OSCAL) | Versioned security requirements and control catalogs | Reference a clause by its native ID and revision (OSTF-113). A profile can relate a local safeguard to it. A mapping alone makes no assessment claim. |
 | ReqIF 1.2 (OMG), OSLC RM 2.1 (OASIS) | Requirements exchange between tools; linked-data vocabulary | An item maps to a ReqIF SpecObject or an `oslc_rm:Requirement`; anchors and tags have no counterpart and are lost in export. Formal mappings are planned, outside Core. |
 | SCIP (Sourcegraph) | Symbol definitions and references | A possible source of definitions for future language annexes; not required. |
 | Spec Kit, Kiro, OpenSpec | Feature specifications written for an agent before coding | Per-feature intent. The requirements meant to outlive a feature become OSTF items linked to the code that carries them. |
 | OpenFastTrace, StrictDoc, Sphinx-Needs, LOBSTER, Doorstop, reqstool | Requirements-as-code with tool-specific tag syntax | Converters to and from OSTF are the intended adoption path; each should publish what it loses. |
+
+## Annex M (normative, optional): bidirectional review<a id="Annex-M"></a>
+
+A review follows existing links in both directions. It adds no declarations and leaves `check`, `context` and direct impact unchanged. An Analyzer claiming this annex implements the read-only command below. A claim for Annex F alone does not include it.
+
+**M.1 Starting items.**<a id="Annex-M.1"></a> Use exactly one of the following forms, with the root, views and options `--root DIR` and `--format text|json` of F.1. TARGET and REV MUST be nonempty when supplied.
+
+| Command | Starting IDs |
+| --- | --- |
+| `review TARGET` | Resolve TARGET as F.3 does. Start at the canonical item, or, for an anchor, the items it links to, including F.3's whole-file matches. |
+| `review --base REV` | Take the union of the items named by changed anchors in D.3, the added, changed and removed items, and the owner of each added or removed link. For an anchor link the owner is its target. For an item link it is its source. Read removals in the base graph and additions in the evaluated graph. |
+
+For a comparison, a reader MUST use that same union in both views, keeping only IDs present in each. Evaluate the views separately. Never join edges across revisions. Apply the nested-root check (OSTF-102) and move hints (OSTF-132) to the evaluated view as in `check --base`. A missing base root has the empty graph of D.3. If graph construction stops in either view, or TARGET does not resolve, return empty selections with diagnostics. An anchor that resolves but has no links gives an empty selection.
+
+**M.2 Selection.**<a id="Annex-M.2"></a> In each view a reader MUST return exactly the following selection.
+
+1. Start with the IDs of M.1. Follow incoming item links to their sources, repeatedly, to include everything that depends on those items.
+2. From that entire set follow outgoing item links to their targets, repeatedly, to include the reasons for those dependencies. Do not repeat step 1. For example, reaching a shared threat here does not bring in another control of that threat.
+3. Include the selected items, every item link from them and every anchor link to them. Stop at anchors. Keep a broken link as OSTF-151 requires. List as `tests` only the distinct sources of selected `verifies` anchor links that bind in this view. A manual verification remains an item.
+
+Use all item link types, including profile links. Compute each closure as a set, even on a cycle. An implementation can visit each ID once per direction. Retain all statuses and the risk relevance computed on the whole graph (OSTF-120). Each item and link appears once per view. This selection says nothing about calls, coverage or execution.
+
+**M.3 Result.**<a id="Annex-M.3"></a> JSON MUST match [review.schema.json](schema/review.schema.json). The result carries `ostf` set to `0.3`, the input `target` or `base` as given, the evaluated view as `current`, and, only with a base, the historical view as `before`. Each view carries:
+
+- `starts` and `tests` in byte order, without duplicates, using the anchors as written.
+- `items` and `links` as in D.2, in the same order, including the item details of F.3 when present. Omit link change history.
+- `diagnostics` for the whole root in that view (OSTF-151), plus the unresolved TARGET diagnostic of F.3 when applicable.
+
+Text is the default. It MUST distinguish historical results from current ones and show diagnostics. Treat data from both revisions as untrusted (K.8). Exit 2 means the command could not run, including invalid arguments. Otherwise exit 1 if TARGET did not resolve or either view reports an error, and 0 otherwise. Only current tests are candidates to run. The command MUST NOT modify files or fetch external references.
+
+**M.4 Example (informative).**<a id="Annex-M.4"></a> In the [PDF asset example](fixtures/export/), the handbook owns `R-PDF`. A local safeguard `C-LOCAL` refines it, controls `T-FETCH` and addresses a versioned security objective. Run `review R-PDF` or `review report.py#export_assets`. Both reach the separate asset resolver, two automated checks and the manual renderer inspection. Changing only the handbook revision in the trace starts the same review under `--base`. Editing a remote handbook alone cannot change the local graph.

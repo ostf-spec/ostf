@@ -157,6 +157,9 @@ func TestSchemas(t *testing.T) {
 		valid            bool
 	}{
 		{"minimal fixture", "trace.schema.json", read(t, "fixtures/minimal/trace.yaml"), true},
+		{"export fixture", "trace.schema.json", read(t, "fixtures/export/trace.yaml"), true},
+		{"export profile", "profile.schema.json", read(t, "fixtures/export/profile.yaml"), true},
+		{"export review", "review.schema.json", read(t, "fixtures/export/review.json"), true},
 		{"example", "trace.schema.json", read(t, "example/trace.yaml"), true},
 		{"tags opt-out", "trace.schema.json", "ostf: \"0.3\"\ntags: false\nitems: []\n", true},
 		{"tags not boolean", "trace.schema.json", "ostf: \"0.3\"\ntags: \"yes\"\nitems: []\n", false},

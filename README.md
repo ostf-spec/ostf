@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OSTF: Open Software Traceability Format
 
-OSTF is a plain-text format that records why code exists. A repository declares its requirements, risks, threats, controls, design decisions and verifications as items with stable IDs, links them to the functions that implement them and the tests that verify them. A person, tool or coding agent can then answer three questions from the repository alone, for the intent the repository records and the links a reader of its languages binds: why does this code exist, which tests verify this requirement, and which items a change touches.
+OSTF is a plain-text format that records why code exists. A repository declares its requirements, risks, threats, controls, design decisions and verifications as items with stable IDs, links them to the functions that implement them and the tests that verify them. Write each link once and follow it in either direction. Start at a function to understand its purpose, or at a revised requirement to find the safeguards, code and tests to revisit.
 
 **Status:** working draft 0.3, wire version `ostf: "0.3"`. It is candidate text for OSTF 1.0, not 1.0: the release gate needs a second, independently maintained implementation and use by two organizations. It is not a certification program.
 
@@ -59,20 +59,35 @@ A changed definition fails nothing: `check` fails on errors and broken links, an
 
 `ostf context FILE#FUNCTION` shows why a function exists, what it controls and which tests verify it. Requirements kept in Doorstop or StrictDoc can be [converted](draft/0.3/tools/README.md). Pin `@main` and `rev: main` to a commit in production use.
 
+## Review in both directions
+
+With the reference reader, try the [PDF asset example](draft/0.3/fixtures/export/):
+
+```sh
+cd draft/0.3/fixtures/export
+ostf review R-PDF
+ostf review report.py#resolve_asset
+ostf review --base HEAD
+```
+
+The first two queries connect the handbook clause to a local control, its threat, both functions, two tests and a manual inspection. The last compares the checkout to HEAD. Change the clause’s revision in `trace.yaml` to see it work without touching code. With no changes there are no starting items.
+
+Use `context` for a direct explanation and `check --base` for validation and direct impact. [Annex M](draft/0.3/ostf.md#Annex-M) adds `review` as a separate option. It follows recorded links within one root. A test listed for review still needs to run.
+
 ## Read the draft
 
 | Document | Purpose |
 | --- | --- |
 | [Specification](draft/0.3/ostf.md) | The format in 26 numbered requirements, the Go, TypeScript and Python annexes and the diagnostics, and optional annexes for derived links, SARIF output, the command profile for coding agents, context rendering and results for an index |
-| [Schemas](draft/0.3/schema/) and [derived-link grammar](draft/0.3/trace-derived.abnf) | JSON Schema 2020-12 for trace, profile and result files, and ABNF for `trace.derived`, the file of the optional Annex E |
+| [Schemas](draft/0.3/schema/) and [derived-link grammar](draft/0.3/trace-derived.abnf) | JSON Schema 2020-12 for trace, profile, result and review files, and ABNF for `trace.derived`, the file of the optional Annex E |
 | [Example](draft/0.3/example/README.md) | A refund limit that controls a risk, a payment retry owned by an issue tracker, and an encryption rule carried by an infrastructure file and verified by a review, with derived links and the expected tool output |
 | [Fixtures](draft/0.3/fixtures/README.md) | Files that pin the specification's examples and its size budget |
-| [Reader and cases](draft/0.3/conformance/README.md) | The reference reader, installed as `ostf`, with the `check` and `context` commands, and hand-written cases, conformance suite version 2 |
+| [Reader and cases](draft/0.3/conformance/README.md) | The reference reader, installed as `ostf`, with `check`, `context`, `review` and hand-written cases, conformance suite version 3 |
 | [Converters](draft/0.3/tools/README.md) | Doorstop to OSTF and back, and StrictDoc to OSTF, with what each loses |
 
 The trials and the records behind this draft are under [project/](project/).
 
-Schemas use the `https://ostf.dev/draft/0.3/` identifier namespace and resolve from this repository; validation never fetches them. zztrace, the project's own tool, reads wire 0.3 with separately written code; both implementations pass the same cases.
+Schemas use the `https://ostf.dev/draft/0.3/` identifier namespace and resolve from this repository; validation never fetches them. The Python reader and zztrace previously passed suite version 2. The new Annex M cases still need a second implementation.
 
 ## Run the checks
 
@@ -80,6 +95,7 @@ With Python 3.12 or newer and Go 1.27.2, from the repository root:
 
 ```sh
 python3 draft/0.3/conformance/run.py
+python3 -m unittest discover -s draft/0.3/fixtures/export
 go test ./...
 (cd draft/0.3/example && go test ./...)
 ```

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """OSTF wire 0.3 reader: an independent-code Analyzer for Go, TypeScript, JavaScript and
-Python (Annexes A, B and C) with the check and context commands of Annex F. Does not
+Python (Annexes A, B and C) with check and context (Annex F) and review (Annex M). Does not
 import or execute the second reader, zztrace.
 
 It is a development probe, not a hardened service. The
 reader reads one root from a local tree with no subprocess and no network; only the command
-line runs Git's plumbing commands, for `check --base REV` without `--base-tree` to read REV,
+line runs Git's plumbing commands, for `--base REV` without `--base-tree` to read REV,
 and for `context` and `check --base` to read change information (Annex F.3).
 """
 from __future__ import annotations
@@ -80,7 +80,13 @@ class Stop(Exception):
 # --- YAML subset (OSTF-101) -------------------------------------------------
 
 class SafeCoreLoader(yaml.SafeLoader):
-    pass
+    def get_event(self):
+        # Enforce OSTF-101 as the composer consumes events, before constructing
+        # the node. Do not tokenize every document twice for a two-view review.
+        event = super().get_event()
+        if isinstance(event, yaml.events.AliasEvent) or getattr(event, "anchor", None) or getattr(event, "tag", None):
+            raise ValueError("aliases, anchors and explicit tags are outside the subset")
+        return event
 
 
 # PyYAML resolves scalars as YAML 1.1. Restrict implicit types to the 1.2 core schema.
@@ -130,9 +136,6 @@ def parse_yaml(data):
     text = data.decode("utf-8")
     if any(c in text for c in "\u0085\u2028\u2029"):  # YAML 1.1 reads them as line breaks, 1.2 does not (OSTF-101)
         raise ValueError("U+0085, U+2028 and U+2029 are outside the subset")
-    for event in yaml.parse(text):
-        if isinstance(event, yaml.events.AliasEvent) or getattr(event, "anchor", None) or getattr(event, "tag", None):
-            raise ValueError("aliases, anchors and explicit tags are outside the subset")
     documents = list(yaml.load_all(text, Loader=SafeCoreLoader))
     if len(documents) != 1:
         raise ValueError("expected exactly one YAML document")
@@ -920,6 +923,9 @@ class Analysis:
         self.lowered = set()
         self.externals = set()
         self.links = {}          # identity -> link
+        self.incoming = {}       # target ID -> links, anchors included
+        self.outgoing = {}       # source ID -> item links
+        self.by_path = {}        # file -> bound anchor links in that file
         self.parsed = {}         # path -> go_source result or None
         self.risk = set()
         try:
@@ -1076,6 +1082,11 @@ class Analysis:
             self._tags()
         # step 6
         self._cycles()
+        # Only index accepted links. Step 6 removes forbidden cycle edges.
+        for link in self.links.values():
+            self.incoming.setdefault(link["target"], []).append(link)
+            if not link["anchor"]:
+                self.outgoing.setdefault(link["source"], []).append(link)
         self._evaluate()
         self._unlinked()
 
@@ -1161,6 +1172,21 @@ class Analysis:
             return
         link["identity"] = key
         self.links[key] = link
+
+    def walk(self, starts, *, reverse=False, relation=None):
+        """Item closure, once per ID even in a diamond or a permitted profile cycle."""
+        index, end = (self.incoming, "source") if reverse else (self.outgoing, "target")
+        seen = set(starts)
+        todo = list(seen)
+        while todo:
+            for link in index.get(todo.pop(), ()):
+                if link["anchor"] or (relation and link["type"] != relation):
+                    continue
+                other = link[end]
+                if other not in seen:
+                    seen.add(other)
+                    todo.append(other)
+        return seen
 
     def _link_attributes(self, kind, attributes):
         specs = self.vocabulary["links"][kind].get("attributes", {})
@@ -1374,17 +1400,14 @@ class Analysis:
         # OSTF-120: an item of kind statement that links to an item of kind risk is a control.
         kind = lambda ident: types[self.items[ident]["type"]]["kind"]
         controls = {l["source"] for l in self.links.values() if not l["anchor"] and kind(l["source"]) == "statement" and kind(l["target"]) == "risk"}
-        self.risk = set(controls)
-        while True:
-            added = {l["source"] for l in self.links.values() if l["type"] == "refines" and not l["anchor"] and l["target"] in self.risk}
-            if added <= self.risk:
-                break
-            self.risk |= added
+        self.risk = self.walk(controls, reverse=True, relation="refines")
         for link in self.links.values():
             status = "ok"
             if link["anchor"]:
                 status, link["binding"] = self.bind(link["source"])
-                if status == "unsupported":
+                if status == "ok":
+                    self.by_path.setdefault(link["binding"][1], []).append(link)
+                elif status == "unsupported":
                     self.report("UNSUPPORTED_LANGUAGE", link["file"], link["source"])
                 elif status != "ok":
                     self.report("BROKEN_LINK", link["file"], link["source"])
@@ -1411,8 +1434,8 @@ class Analysis:
         for link in self.links.values():
             if link["type"] != "implements" or not link["anchor"] or link["status"] != "ok":
                 continue
-            tests = [l["binding"] for l in self.links.values()
-                     if l["type"] == "verifies" and l["anchor"] and l["target"] == link["target"] and l["status"] == "ok"]
+            tests = [l["binding"] for l in self.incoming[link["target"]]
+                     if l["type"] == "verifies" and l["anchor"] and l["status"] == "ok"]
             views = set().union(*(covered.get((test, link["binding"]), set()) for test in tests))
             link["corroboration"] = "unobserved" if not tests else "corroborated" if views else "uncorroborated"
             if views:
@@ -1476,21 +1499,6 @@ class Analysis:
 
 # --- context (Annex F.3, Annex G) -------------------------------------------
 
-def item_context(analysis, ident):
-    """Annex F.3: the items reached from ident by item-to-item links in their direction and the links
-    from them, and every link to ident with its source when that is an item, one level deep."""
-    reached, frontier = {ident}, [ident]
-    while frontier:
-        current = frontier.pop()
-        for link in analysis.links.values():
-            if not link["anchor"] and link["source"] == current and link["target"] not in reached:
-                reached.add(link["target"])
-                frontier.append(link["target"])
-    incoming = {k for k, l in analysis.links.items() if l["target"] == ident}
-    links = {k for k, l in analysis.links.items() if not l["anchor"] and l["source"] in reached} | incoming
-    return reached | {analysis.links[k]["source"] for k in incoming if not analysis.links[k]["anchor"]}, links
-
-
 def resolve(analysis, target, anchor=None):
     """('item', ID), ('anchor', direct link keys) or (code, None). TARGET names an item
     first; otherwise `anchor`, its root-relative form, is bound (Annex F.3)."""
@@ -1500,15 +1508,8 @@ def resolve(analysis, target, anchor=None):
         return ("UNKNOWN_TARGET" if ITEM_ID.fullmatch(target) else "BROKEN_LINK"), None
     status, binding = analysis.bind(target if anchor is None else anchor)
     if status == "ok":
-        path = binding[1]
-        direct = []
-        for key, link in analysis.links.items():
-            other = link.get("binding")
-            if not link["anchor"] or other is None:
-                continue
-            if other == binding or (binding[0] == "defs" and other == ("file", path)) or (binding[0] == "file" and other[1] == path):
-                direct.append(key)
-        return "anchor", direct
+        return "anchor", [link["identity"] for link in analysis.by_path.get(binding[1], ())
+                          if binding[0] == "file" or link["binding"][0] == "file" or link["binding"] == binding]
     if status == "invalid":
         return "ANCHOR_INVALID", None
     if status == "unsupported":
@@ -1535,6 +1536,23 @@ def path_hint(analysis, target, anchor, spell, guess=False):
     return f"paths are relative to the working directory, and the root has no {looked}" if looked else "the path is outside the root"
 
 
+def resolve_starts(analysis, target, anchor, spell):
+    """F.3 and M.1 start at the same canonical IDs, including whole-file matches."""
+    kind, value = resolve(analysis, target, anchor)
+    if kind == "item":
+        return {value}, []
+    if kind == "anchor":
+        return {analysis.links[k]["target"] for k in value}, []
+    row = {"code": kind, "severity": SEVERITY[kind], "subject": target, "message": target + " does not resolve"}
+    if kind == "UNKNOWN_TARGET":
+        hint = analysis.nearest(target) or path_hint(analysis, target, anchor, spell, guess=True)
+    else:
+        hint = path_hint(analysis, target, anchor, spell) if kind == "BROKEN_LINK" else None
+    if hint:
+        row["hint"] = hint
+    return set(), [row]
+
+
 def context(analysis, target, anchor=None, spell=lambda path: path):
     """Annex F.3: the json context result and whether TARGET resolved. `spell` writes a
     root-relative path as TARGET would need it, for hints."""
@@ -1542,23 +1560,13 @@ def context(analysis, target, anchor=None, spell=lambda path: path):
     if analysis.stopped:
         result["diagnostics"] = list(analysis.diagnostics)
         return result, False
-    kind, value = resolve(analysis, target, anchor)
-    items, links, unresolved = set(), set(), []
-    if kind in {"item", "anchor"}:
-        starts = [value] if kind == "item" else sorted({analysis.links[k]["target"] for k in value}, key=str.encode)
-        for ident in starts:
-            reached, keys = item_context(analysis, ident)
-            items |= reached
-            links |= keys
-    else:
-        row = {"code": kind, "severity": SEVERITY[kind], "subject": target, "message": target + " does not resolve"}
-        if kind == "UNKNOWN_TARGET":
-            hint = analysis.nearest(target) or path_hint(analysis, target, anchor, spell, guess=True)
-        else:
-            hint = path_hint(analysis, target, anchor, spell) if kind == "BROKEN_LINK" else None
-        if hint:
-            row["hint"] = hint
-        unresolved = [row]
+    starts, unresolved = resolve_starts(analysis, target, anchor, spell)
+    # F.3 includes incoming links to the starting items only.
+    reached = analysis.walk(starts)
+    incoming = [l for i in starts for l in analysis.incoming.get(i, ())]
+    items = reached | {l["source"] for l in incoming if not l["anchor"]}
+    links = {l["identity"] for i in reached for l in analysis.outgoing.get(i, ())}
+    links.update(l["identity"] for l in incoming)
     subjects = items | {analysis.links[k]["source"] for k in links} | links
     paths = {split_anchor(analysis.links[k]["source"])[0] for k in links if analysis.links[k]["anchor"]}
     result["diagnostics"] = unresolved + [d for d in analysis.diagnostics if d.get("file") == "trace.derived"
@@ -1624,7 +1632,7 @@ def render(analysis, target, anchor=None):
             lines.append(pad + "external: " + ", ".join(parts))
 
         def children(source):
-            return iter(sorted((l for l in analysis.links.values() if not l["anchor"] and l["source"] == source),
+            return iter(sorted(analysis.outgoing.get(source, ()),
                                key=lambda l: (l["type"].encode(), l["target"].encode(), l["identity"].encode())))
 
         work = [(children(ident), depth)]
@@ -1642,7 +1650,7 @@ def render(analysis, target, anchor=None):
             lines.append(level + f"{name(link)} {label(link['target'], True)}{annotation(link)}")
             work.append((children(link["target"]), work[-1][1] + 1))
         # Rule 4: links to the item from another anchor or from an item, unless rule 3 showed them.
-        incoming = sorted((l for l in analysis.links.values() if l["target"] == ident and l["identity"] not in skip | drawn),
+        incoming = sorted((l for l in analysis.incoming.get(ident, ()) if l["identity"] not in skip and l["identity"] not in drawn),
                           key=lambda l: (name(l, True).encode(), l["source"].encode()))
         for link in incoming:
             source = link["source"] if link["anchor"] or link["source"] in shown else label(link["source"], True)
@@ -1727,20 +1735,8 @@ def moved_hint(base, current, link):
     return "moved? the same content is at " + ", ".join(found[:3]) + (f" and {len(found) - 3} more" if len(found) > 3 else "")
 
 
-def _bound(view, anchor):
-    """The path of an anchor and the full symbols it binds to in a view; None for a whole file."""
-    path, symbol = split_anchor(anchor)
-    if not symbol:
-        return path, None
-    annex = annex_for(path)
-    parsed = _parsed(view, path) if annex and path in view.files else None
-    return path, {d["name"] for d in annex.select(parsed["definitions"], symbol, path)} if parsed else set()
-
-
-def impact(base, current, rev):
-    """Annex D.3: what changed from the base view to the evaluated view, or None when either graph failed."""
-    if base.stopped or current.stopped:
-        return None
+def changes(base, current):
+    """D.3 changes shared by direct impact and review. Neither needs history here."""
     views = (base, current)
     anchored = {split_anchor(l["source"])[0] for v in views for l in v.links.values() if l["anchor"]}
     paths = {p for v in views for p in v.files if annex_for(p) and v.covered(p)} | {p for p in anchored if annex_for(p)}
@@ -1755,20 +1751,40 @@ def impact(base, current, rev):
     for path in {l["source"] for v in views for l in v.links.values() if l["anchor"] and "#" not in l["source"]}:
         if _file_text(base, path) != _file_text(current, path):
             changed[path] = set()
+    by_file = {}
+    for anchor in changed:
+        by_file.setdefault(anchor.partition("#")[0], []).append(anchor)
     for view in views:
         for link in view.links.values():
             if not link["anchor"]:
                 continue
-            path, names = _bound(view, link["source"])
-            for anchor in changed:
-                where, _, symbol = anchor.partition("#")
-                if where == path and (names is None or symbol in names):
+            path, _, symbol = link["source"].partition("#")
+            if path not in by_file:
+                continue
+            if not symbol:
+                for anchor in by_file[path]:
                     changed[anchor].add(link["target"])
+            elif link["binding"]:
+                for _, name in link["binding"][2]:
+                    anchor = path + "#" + name
+                    if anchor in changed:
+                        changed[anchor].add(link["target"])
     added = sorted(current.items.keys() - base.items.keys(), key=str.encode)
     removed = sorted(base.items.keys() - current.items.keys(), key=str.encode)
     modified = sorted((i for i in current.items.keys() & base.items.keys()
                        if item_fields(current.items[i]) != item_fields(base.items[i])), key=str.encode)
-    named = set().union(*changed.values()) | set(added) | set(modified)
+    items = {"added": added, "changed": modified, "removed": removed}
+    links = {"added": sorted(current.links.keys() - base.links.keys(), key=str.encode),
+             "removed": sorted(base.links.keys() - current.links.keys(), key=str.encode)}
+    return changed, items, links
+
+
+def impact(base, current, rev):
+    """Annex D.3: what changed from the base view to the evaluated view, or None when either graph failed."""
+    if base.stopped or current.stopped:
+        return None
+    changed, items, links = changes(base, current)
+    named = set().union(*changed.values()) | set(items["added"]) | set(items["changed"])
     tests = {l["source"] for l in current.links.values()
              if l["anchor"] and l["type"] == "verifies" and l.get("status") == "ok" and l["target"] in named}
     for anchor in changed:
@@ -1787,9 +1803,8 @@ def impact(base, current, rev):
         "coverage": "direct",
         "changed": [{"anchor": a, "items": sorted(changed[a], key=str.encode)} for a in sorted(changed, key=str.encode)],
         "contexts": contexts,
-        "items": {"added": added, "changed": modified, "removed": removed},
-        "links": {"added": sorted(current.links.keys() - base.links.keys(), key=str.encode),
-                  "removed": sorted(base.links.keys() - current.links.keys(), key=str.encode)},
+        "items": items,
+        "links": links,
         "tests": sorted(tests, key=str.encode),
     }
 
@@ -1802,12 +1817,9 @@ def nested_view(files, directory):
     return {path[len(prefix):]: value for path, value in files.items() if path.startswith(prefix)}
 
 
-def check_base(base, current, rev):
-    """Annex F.1: the result of check --base, with impact (D.3), and each nested root evaluated on its own
-    with the same options, one whose check would exit 1 being NESTED_ROOT_FAILED (OSTF-102)."""
-    found = impact(base, current, rev)
-    if found is not None:
-        # OSTF-132: under a base view, the hint of a broken declared link names the same text in the evaluated view.
+def base_diagnostics(base, current):
+    """OSTF-132 move hints and OSTF-102 nested root checks for both comparisons."""
+    if not (base.stopped or current.stopped):
         for link in current.links.values():
             if link["anchor"] and link["origin"] == "declared" and link["status"] not in ("ok", "unsupported"):
                 hint = moved_hint(base, current, link)
@@ -1819,6 +1831,13 @@ def check_base(base, current, rev):
         if Analysis(nested_view(current.files, directory)).failed():
             current.report("NESTED_ROOT_FAILED", d["file"], message=f"the nested root {directory}/ fails its own check",
                            hint=f"run check with --root {directory}")
+
+
+def check_base(base, current, rev):
+    """Annex F.1: the result of check --base, with impact (D.3), and each nested root evaluated on its own
+    with the same options, one whose check would exit 1 being NESTED_ROOT_FAILED (OSTF-102)."""
+    found = impact(base, current, rev)
+    base_diagnostics(base, current)
     result = current.result()
     if found is not None:
         result["impact"] = found
@@ -1829,6 +1848,86 @@ def check_base(base, current, rev):
         described = {key for c in found["contexts"] for key in c["links"]}
         result["links"] = [current.link_row(current.links[key], key in described) for key in sorted(current.links, key=str.encode)]
     return result
+
+
+# --- bidirectional review (Annex M) -----------------------------------------
+
+def review_view(view, starts, unresolved=()):
+    """M.2: dependents first, then reasons. Never turn back at a shared parent."""
+    starts = starts & view.items.keys()
+    dependents = view.walk(starts, reverse=True)
+    items = view.walk(dependents)
+    # Each link has exactly one target. An incoming item link from outside
+    # the selection would re-open a shared parent to unrelated siblings.
+    links = [l for i in items for l in view.incoming.get(i, ()) if l["anchor"] or l["source"] in items]
+    links.sort(key=lambda l: l["identity"])
+    tests = {l["source"] for l in links if l["anchor"] and l["type"] == "verifies" and l["status"] == "ok"}
+    return {
+        "starts": sorted(starts),
+        "items": [view.item_row(i, True) for i in sorted(items)],
+        "links": [view.link_row(l) for l in links],
+        "tests": sorted(tests, key=str.encode),
+        "diagnostics": [*unresolved, *view.diagnostics],
+    }
+
+
+def review(current, target, anchor=None, spell=lambda path: path):
+    starts, errors = (set(), []) if current.stopped else resolve_starts(current, target, anchor, spell)
+    return {"ostf": "0.3", "target": target, "current": review_view(current, starts, errors)}, not (errors or current.stopped)
+
+
+def review_base(base, current, rev):
+    base_diagnostics(base, current)
+    starts = set()
+    if not base.stopped and not current.stopped:
+        changed, items, links = changes(base, current)
+        for group in (*items.values(), *changed.values()):
+            starts.update(group)
+        # An item owns its outgoing item links and its incoming anchors.
+        # Follow a removed edge in the old view only, even if both IDs survive.
+        for view, keys in ((base, links["removed"]), (current, links["added"])):
+            for key in keys:
+                link = view.links[key]
+                starts.add(link["target"] if link["anchor"] else link["source"])
+    return {"ostf": "0.3", "base": rev, "before": review_view(base, starts),
+            "current": review_view(current, starts)}
+
+
+def text_review(result):
+    """Keep free text visibly quoted, including multiline revisions and diagnostics."""
+    lines = []
+    current = result["current"]
+    for name in ("before", "current"):
+        if name not in result:
+            continue
+        view = result[name]
+        label = name
+        if name == "before":
+            # Show historical differences once. JSON retains both full views.
+            label = "before (changed or removed rows)"
+            items = {i["id"]: i for i in current["items"]}
+            links = {identity(l): l for l in current["links"]}
+            view = {**view, "items": [i for i in view["items"] if items.get(i["id"]) != i],
+                    "links": [l for l in view["links"] if links.get(identity(l)) != l]}
+            if not (view["items"] or view["links"] or view["diagnostics"]):
+                continue
+        lines.append(label + " from " + (" ".join(view["starts"]) or "(no linked items)"))
+        lines.extend("  " + json.dumps(line) for line in text_diagnostics(view))
+        for item in view["items"]:
+            flags = [item["type"]]
+            if item["status"] != "accepted":
+                flags.append(item["status"])
+            if item["riskRelevant"]:
+                flags.append("risk-relevant")
+            lines.append(f"  {item['id']} [{', '.join(flags)}]")
+            for field in ("title", "text", "rationale", "external", "revision"):
+                if field in item:
+                    lines.append(f"    | {field} " + json.dumps(item[field], ensure_ascii=False))
+        for link in view["links"]:
+            lines.append("  " + identity(link))
+        if name == "current":
+            lines.append("tests to consider: " + (" ".join(map(escape, view["tests"])) or "(none)"))
+    return "\n".join(lines) + "\n"
 
 
 # --- SARIF (Annex H) --------------------------------------------------------
@@ -1932,20 +2031,25 @@ def text_check(result, analysis=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="OSTF 0.3 reader (Annex F check and context).")
+    parser = argparse.ArgumentParser(description="OSTF 0.3 reader (Annex F check and context, Annex M review).")
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("check", "context"):
+    for command in ("check", "context", "review"):
         sub = commands.add_parser(command)
         sub.add_argument("--root", type=pathlib.Path)
         sub.add_argument("--format", choices=["json", "text", "sarif", "ndjson"] if command == "check" else ["json", "text"], default="text")
-        if command == "check":
-            sub.add_argument("--base", metavar="REV")
+        if command in ("check", "review"):
+            selection = sub.add_mutually_exclusive_group(required=True) if command == "review" else sub
+            if command == "review":
+                selection.add_argument("target", nargs="?", help="item, alias, file or symbol to review")
+            selection.add_argument("--base", metavar="REV")
             # Added option (Annex F.5): read the base view from a checkout of REV, given as the
             # directory that holds this root there, instead of from Git.
             sub.add_argument("--base-tree", metavar="DIR", type=pathlib.Path)
         if command == "context":
             sub.add_argument("target")
     args = parser.parse_args(argv)
+    if args.command == "review" and args.target == "":
+        parser.error("review needs a nonempty target")
     cwd = pathlib.Path(os.path.realpath(os.getcwd()))
     target = getattr(args, "target", None)
     # F.3: an anchor TARGET is a path relative to the working directory and selects the
@@ -1965,7 +2069,7 @@ def main(argv=None):
     anchor = None
     if looks_like_anchor:
         anchor = full.relative_to(root).as_posix() + target[len(path):] if full.is_relative_to(root) and full != root else ""
-    if args.command == "check" and (args.base is not None or args.base_tree is not None):
+    if args.command in ("check", "review") and (args.base is not None or args.base_tree is not None):
         if not args.base or (args.base_tree is not None and not args.base_tree.is_dir()):
             print("--base needs a nonempty REV, and --base-tree a directory: a checkout of REV at this root", file=sys.stderr)
             return 2
@@ -2122,21 +2226,42 @@ def git_view(root, rev):
         if len(fields) == 3 and fields[1] == b"blob" and fields[0] != b"120000":
             names.append(name.decode("utf-8", "surrogateescape"))
             objects.append(fields[2])
-    files, out = {}, git("cat-file", "--batch", stdin=b"".join(o + b"\n" for o in objects)) if objects else b""
+    files = {}
+    # Read each blob once. Slicing off the entire remaining batch per file
+    # made comparisons quadratic in the size of the checkout.
+    batch = io.BytesIO(git("cat-file", "--batch", stdin=b"\n".join(objects) + b"\n") if objects else b"")
     for name in names:
-        header, _, out = out.partition(b"\n")
-        size = int(header.split()[2])
-        files[name], out = out[:size], out[size + 1:]
+        header = batch.readline().split()
+        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
+            raise GitError("could not read base blob: " + name)
+        files[name] = batch.read(int(header[2]))
+        if batch.read(1) != b"\n":
+            raise GitError("incomplete base blob: " + name)
     return files
 
 
 def _run(args, analysis, target, anchor, root):
+    cwd = os.path.realpath(os.getcwd())
+
+    def spell(path):
+        return pathlib.Path(os.path.relpath(root / path, cwd)).as_posix()
+
+    base = None
+    if getattr(args, "base", None) is not None:
+        base = Analysis(Tree(args.base_tree) if args.base_tree is not None else git_view(root, args.base))
+    if args.command == "review":
+        if base:
+            result, resolved = review_base(base, analysis, args.base), True
+        else:
+            result, resolved = review(analysis, target, anchor, spell)
+        print(json.dumps(result, indent=2, ensure_ascii=False) if args.format == "json" else text_review(result).rstrip())
+        return int(not resolved or analysis.failed() or (base is not None and base.failed()))
     if args.command == "check":
-        result = analysis.result()
-        if args.base is not None:
+        if base:
             analysis.history = History(root)
-            base = Tree(args.base_tree) if args.base_tree is not None else git_view(root, args.base)
-            result = check_base(Analysis(base), analysis, args.base)
+            result = check_base(base, analysis, args.base)
+        else:
+            result = analysis.result()
         if args.format == "sarif":
             print(json.dumps(sarif(analysis, result), indent=2, ensure_ascii=False))
         elif args.format == "ndjson":
@@ -2144,9 +2269,8 @@ def _run(args, analysis, target, anchor, root):
         else:
             print(json.dumps(result, indent=2, ensure_ascii=False) if args.format == "json" else text_check(result, analysis), end="\n" if args.format == "json" else "")
         return 1 if analysis.failed() else 0
-    cwd = os.path.realpath(os.getcwd())
     analysis.history = History(root)
-    result, resolved = context(analysis, target, anchor, lambda p: pathlib.Path(os.path.relpath(root / p, cwd)).as_posix())
+    result, resolved = context(analysis, target, anchor, spell)
     if args.format == "json":
         print(json.dumps(result, indent=2, ensure_ascii=False))
     elif resolved:
