@@ -2163,7 +2163,8 @@ def text_check(result, analysis=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="OSTF 0.3 reader (Annex F check and context, Annex M review).")
+    parser = argparse.ArgumentParser(description="OSTF wire 0.3 reader (Annex F check and context, Annex M review).")
+    parser.add_argument("--version", action="version", version="ostf 0.4.0 (working draft 0.4, wire 0.3, suite 5)")
     commands = parser.add_subparsers(dest="command", required=True)
     for command in ("check", "context", "review"):
         sub = commands.add_parser(command)

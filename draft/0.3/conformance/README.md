@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# OSTF 0.3 reader and cases
+# OSTF reader 0.4.0 and suite 5
 
 [reader.py](reader.py) reads wire 0.3: an Analyzer for Go, TypeScript, JavaScript and Python (Annexes A, B and C) with the `check` and `context` commands of [Annex F](../ostf.md#Annex-F), `impact` for `check --base` (Annex D.3) and SARIF output (Annex H). It also implements [bidirectional review](../ostf.md#Annex-M). It is independent code; it does not import the second reader, zztrace, or touch the network, and the reader itself starts no subprocess: only the command line runs Git's plumbing commands, for `--base REV` without `--base-tree` to read REV, and for `context` and `check --base` to read change information (Annex F.3). It reads Python with CPython's own tokenizer and parser, and Go, TypeScript and JavaScript with tree-sitter. It is a development probe, not a hardened service: Go syntax comes from tree-sitter-go plus UTF-8 and escape checks, so some files the Go compiler rejects still parse, and reads are not protected against a tree that changes during a run.
 
-**Claim (OSTF-163).** An Analyzer for Annexes A, B and C, of working draft 0.3 of 2026-12-31, wire version 0.3 and the schema identifiers under `https://ostf.dev/draft/0.3/`, that passes suite version 5, `suite.sha256` `f48cda9107fd30ab03ceb8cd50fbfe8e84bfc4b92335d2374329cad87eadf921`; and, as separate claims, Annexes E, F, H, I and M.
+**Claim (OSTF-163).** An Analyzer for Annexes A, B and C, of working draft 0.4 of 2026-12-31, wire version 0.3 and the schema identifiers under `https://ostf.dev/draft/0.3/`, that passes suite version 5, `suite.sha256` `f48cda9107fd30ab03ceb8cd50fbfe8e84bfc4b92335d2374329cad87eadf921`; and, as separate claims, Annexes E, F, H, I and M.
 
 From the repository root, with Python 3.12 or newer:
 

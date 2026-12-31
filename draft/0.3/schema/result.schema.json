@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ostf.dev/draft/0.3/result.schema.json",
-  "$comment": "SPDX-License-Identifier: Apache-2.0. OSTF 0.3 working draft, Annex D.2 and D.3. Shape of a result: a conformance result, or the json output of check and context (Annex F). Sort orders, omission rules and comparison rules are in ostf.md.",
+  "$comment": "SPDX-License-Identifier: Apache-2.0. OSTF working draft 0.4, wire 0.3, Annex D.2 and D.3. Shape of a result: a conformance result, or the json output of check and context (Annex F). Sort orders, omission rules and comparison rules are in ostf.md.",
   "title": "OSTF result",
   "type": "object",
   "properties": {

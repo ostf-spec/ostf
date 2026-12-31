@@ -3,7 +3,9 @@
 
 OSTF is a plain-text format that records why code exists. A repository declares its requirements, risks, threats, controls, design decisions and verifications as items with stable IDs, links them to the functions that implement them and the tests that verify them. Write each link once and follow it in either direction. Start at a function to understand its purpose, or at a revised requirement to find the safeguards, code and tests to revisit.
 
-**Status:** working draft 0.3, wire version `ostf: "0.3"`. It is candidate text for OSTF 1.0, not 1.0: the release gate needs a second, independently maintained implementation and use by two organizations. It is not a certification program.
+**Working draft 0.4 · 2026-12-31** · Reader `0.4.0` · Conformance suite 5
+
+This draft adds optional [bidirectional review](draft/0.3/ostf.md#Annex-M). Existing `ostf: "0.3"` files work without migration. The `draft/0.3/` directory and schema URLs follow the **wire version**. The [1.0 release gate](draft/0.3/ostf.md#9-versioning) still requires an independently maintained second implementation and use by two organizations. This draft makes no certification claim.
 
 ## What it looks like
 
@@ -26,7 +28,8 @@ A changed definition fails nothing: `check` fails on errors and broken links, an
 2. Install the reference checker, which needs Python 3.12 or newer:
 
    ```sh
-   pipx install git+https://github.com/ostf-spec/ostf
+   pipx install git+https://github.com/ostf-spec/ostf@v0.4.0
+   ostf --version
    ```
 
 3. Run `ostf check`. It reports any error, such as an unknown ID or a function that does not exist, and counts your items and links; `ostf check --base main` also lists what your branch changed and the items each change serves.
@@ -44,7 +47,7 @@ A changed definition fails nothing: `check` fails on errors and broken links, an
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v5
-         - uses: ostf-spec/ostf@main
+         - uses: ostf-spec/ostf@v0.4.0
    ```
 
 6. Optionally, check before each commit with [pre-commit](https://pre-commit.com):
@@ -52,12 +55,12 @@ A changed definition fails nothing: `check` fails on errors and broken links, an
    ```yaml
    repos:
      - repo: https://github.com/ostf-spec/ostf
-       rev: main
+       rev: v0.4.0
        hooks:
          - id: ostf-check
    ```
 
-`ostf context FILE#FUNCTION` shows why a function exists, what it controls and which tests verify it. Requirements kept in Doorstop or StrictDoc can be [converted](draft/0.3/tools/README.md). Pin `@main` and `rev: main` to a commit in production use.
+`ostf context FILE#FUNCTION` shows why a function exists, what it controls and which tests verify it. Requirements kept in Doorstop or StrictDoc can be [converted](draft/0.3/tools/README.md). For production use, pin the action and hook to a reviewed commit.
 
 ## Review in both directions
 

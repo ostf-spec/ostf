@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# OSTF 0.3 draft fixtures
+# OSTF working draft 0.4 fixtures
 
 These files pin the draft to its examples and to its simplicity budget. [fixtures_test.go](../fixtures_test.go) checks them, and the repository's `go test ./...` runs it.
 

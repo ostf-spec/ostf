@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ostf.dev/draft/0.3/review.schema.json",
-  "$comment": "SPDX-License-Identifier: Apache-2.0. OSTF 0.3 Annex M. Resolve result.schema.json and trace.schema.json locally.",
+  "$comment": "SPDX-License-Identifier: Apache-2.0. OSTF working draft 0.4, wire 0.3, Annex M. Resolve result.schema.json and trace.schema.json locally.",
   "title": "OSTF bidirectional review",
   "type": "object",
   "properties": {

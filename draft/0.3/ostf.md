@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OSTF: Open Software Traceability Format
 
-**Working draft 0.3, 2026-12-31.** Wire version `ostf: "0.3"`. It is candidate text for OSTF 1.0; it is not 1.0 (see OSTF-170). The [suite](conformance/README.md) includes separate cases for bidirectional review (Annex M). The earlier two-reader result for suite version 2 does not cover this annex.
+**Working draft 0.4, 2026-12-31.** Wire version `ostf: "0.3"`. Existing traces and schema URLs retain wire version 0.3. This revision adds [bidirectional review](#Annex-M) as an optional capability with separate cases in [suite 5](conformance/README.md). The earlier two-reader result for suite version 2 does not cover this annex. See [OSTF-170](#OSTF-170) for the 1.0 release gate.
 
 ## Abstract
 
