@@ -5,6 +5,7 @@
 From the repository root: python3 draft/0.3/conformance/run.py
 """
 import hashlib
+from decimal import Decimal
 import importlib.metadata
 import json
 import os
@@ -22,6 +23,7 @@ import reader
 
 HERE = pathlib.Path(__file__).resolve().parent
 DRAFT = HERE.parent
+EXPORT = DRAFT / "fixtures" / "export"
 VECTORS = HERE / "vectors"
 # The OASIS SARIF 2.1.0 schema (Errata 01), which run.py fetches and pins (Annex H).
 SARIF_SCHEMA = HERE.parents[2] / ".venv" / "sarif-schema-2.1.0.json"
@@ -36,11 +38,12 @@ def load(path):
 
 def suite_digest(cases):
     """What the suite asks of a reader, as one SHA-256: cases.json without its suite entry, the span vectors and
-    the example's expected outputs, each named and its bytes, in that order."""
+    the examples' expected outputs, each named and its bytes, in that order."""
     digest = hashlib.sha256()
     body = json.dumps({k: v for k, v in cases.items() if k != "suite"}, sort_keys=True).encode()
     parts = [("cases.json", body)] + [(f"vectors/{name}", (VECTORS / name).read_bytes()) for name in SPAN_VECTORS]
     parts += [(f"example/expected/{path.name}", path.read_bytes()) for path in sorted((DRAFT / "example" / "expected").iterdir())]
+    parts.append(("fixtures/export/review.json", (EXPORT / "review.json").read_bytes()))
     for name, data in parts:
         digest.update(name.encode() + b"\0" + data + b"\0")
     return digest.hexdigest()
@@ -123,6 +126,142 @@ def scripted_history(case, directory):
     return checkout, ids
 
 
+def check_offline_git(run):
+    """Exercise the actual Git processes, with a local-only promisor remote."""
+    with tempfile.TemporaryDirectory() as temp:
+        root = pathlib.Path(temp)
+        repo = root / "history"
+        repo.mkdir()
+
+        def git(directory, *args):
+            return subprocess.run(["git", "-C", str(directory), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                   "-c", "commit.gpgsign=false", *args], env=dict(os.environ, GIT_ALLOW_PROTOCOL="file"),
+                                  capture_output=True, check=True).stdout
+
+        def missing(clone):
+            out = git(clone, "rev-list", "--objects", "--missing=print", "HEAD~1")
+            return {line for line in out.splitlines() if line.startswith(b"?")}
+
+        git(repo, "init", "-q")
+        git(repo, "config", "uploadpack.allowFilter", "true")
+        for wording in ("Old", "New"):
+            (repo / "trace.yaml").write_text('ostf: "0.3"\nitems: [{id: R, text: ' + wording + ', code: [app]}]\n')
+            (repo / "app").write_text(wording)
+            git(repo, "add", ".")
+            git(repo, "commit", "-qm", wording)
+        for kind in ("blob:none", "tree:0"):
+            clone = root / kind.split(":")[0]
+            git(root, "clone", "-q", "--filter=" + kind, repo.as_uri(), str(clone))
+
+            before = missing(clone)
+            assert before, f"Git fixture failed to omit {kind}"
+            for command in ("review", "check"):
+                code, out = run(clone, command, "--base", "HEAD~1", "--format", "json")
+                assert code == 2 and not out, f"{command} accepted an unavailable {kind} baseline"
+            assert run(clone, "context", "app", "--format", "json")[0] == 2, "history requires a missing object"
+            assert missing(clone) == before, "Git reads must not fetch missing history"
+
+        code, out = run(repo, "review", "--base", "HEAD~1", "--format", "json")
+        assert code == 0 and json.loads(out)["causes"] == {"R": {"fields": ["text"], "anchors": ["app"]}}
+        # A real missing path, including pathspec characters, still means adoption.
+        adopted = repo / "new[1]"
+        adopted.mkdir()
+        (adopted / "trace.yaml").write_text('ostf: "0.3"\nitems: [{id: R, text: Adopt}]\n')
+        code, out = run(adopted, "review", "--base", "HEAD", "--format", "json")
+        assert code == 0 and json.loads(out)["causes"] == {"R": {"item": "added"}}, "absent subdirectory"
+        # Only an unrelated binary is missing in the comparison revision.
+        for data in (b"old photo", b"new photo"):
+            (repo / "photo.jpeg").write_bytes(data)
+            git(repo, "add", "photo.jpeg")
+            git(repo, "commit", "-qm", "asset")
+        clone = root / "no-assets"
+        git(root, "clone", "-q", "--filter=blob:none", repo.as_uri(), str(clone))
+        before = missing(clone)
+        assert b"?" + git(repo, "rev-parse", "HEAD~1:photo.jpeg").strip() in before
+        for command in ("review", "check"):
+            code, out = run(clone, command, "--base", "HEAD~1", "--format", "json")
+            assert code == 0 and not json.loads(out).get("causes"), "unrelated assets need no comparison"
+        assert missing(clone) == before
+
+
+def comparable_review(result):
+    """Compare typed JSON values and unordered D.2 diagnostics, including multiplicity."""
+    def typed(value):
+        if isinstance(value, dict):
+            return {k: typed(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [typed(v) for v in value]
+        if isinstance(value, bool):
+            return ("boolean", value)
+        return value
+
+    normalized = typed(result)
+    for name in ("before", "current"):
+        diagnostics = [{k: v for k, v in d.items() if k not in ("message", "hint")}
+                       for d in normalized[name]["diagnostics"] if not d["code"].startswith(reader.OWN_PREFIX)]
+        normalized[name]["diagnostics"] = sorted(diagnostics, key=lambda d: json.dumps(d, sort_keys=True))
+    return normalized
+
+
+def check_reviews(cases):
+    schemas = {name: load(DRAFT / "schema" / name) for name in ("review.schema.json", "result.schema.json", "trace.schema.json")}
+    by_id = {schema["$id"]: schema for schema in schemas.values()}
+    validate = fastjsonschema.compile(schemas["review.schema.json"], handlers={"https": by_id.__getitem__}, use_default=False)
+
+    def summary(view):
+        return {"starts": view["starts"], "items": [i["id"] for i in view["items"]],
+                "links": [reader.identity(l) for l in view["links"]], "tests": view["tests"], "codes": codes(view)}
+
+    for case in cases:
+        current = reader.Analysis(case["files"])
+        if "target" in case:
+            result, resolved = reader.review(current, case["target"])
+            got = {"resolved": resolved, "current": summary(result["current"])}
+        else:
+            result = reader.review_base(reader.Analysis(case["base"]), current, case["rev"])
+            got = {name: summary(result[name]) for name in ("before", "current")}
+            got["causes"] = result["causes"]
+            assert set(result["causes"]) == set(got["before"]["starts"]) | set(got["current"]["starts"])
+            if case["id"].startswith("review-attribute-") and result["causes"]:
+                text = reader.text_review(result)
+                assert text.count("| attributes") == 2 and "before (" in text, "typed historical values"
+            if case["id"].startswith("review-owner-"):
+                for view, files in (("before", case["base"]), ("current", case["files"])):
+                    owner = reader.parse_yaml(files["trace.yaml"].encode())["sources"]["spec"].get("ostf")
+                    assert result[view]["items"][0].get("sourceRoot") == owner, "owning root of this revision"
+            if case["id"] == "review-code-edit":
+                assert 'R changed anchor "app"' in reader.text_review(result), "explain unchanged graph rows"
+        # Parse what a CLI client sees, without binary floating-point rounding.
+        wire = json.loads(reader.review_json(result, pretty=True), parse_float=Decimal)
+        assert wire == result, f"{case['id']}: lossy JSON encoding"
+        validate(wire)
+        if "full" in case:
+            assert comparable_review(wire) == comparable_review(case["full"]), case["id"]
+        assert got == case["expect"], f"{case['id']}:\n got {got}\nwant {case['expect']}"
+
+    # All seven starting points should return the same eight links. Keep
+    # the risk flag on the control, even when the query starts at the clause.
+    export = reader.Analysis(reader.Tree(EXPORT))
+    assert {d["name"] for d in export.parsed["test_report.py"]["definitions"] if d["test"]} == {
+        "TestReport.test_approved", "TestReport.test_remote"}, "the export example uses Annex C.1 test identities"
+    expected = load(EXPORT / "review.json")
+    for target, start in [
+        ("R-PDF", "R-PDF"), ("ASVS-SSRF", "ASVS-SSRF"), ("T-FETCH", "T-FETCH"),
+        ("report.py#export_assets", "R-PDF"), ("report.py#resolve_asset", "C-LOCAL"),
+        ("test_report.py#TestReport.test_approved", "R-PDF"), ("test_report.py#TestReport.test_remote", "C-LOCAL"),
+    ]:
+        result, resolved = reader.review(export, target)
+        assert resolved and result == {**expected, "target": target, "current": {**expected["current"], "starts": [start]}}, target
+
+    # A recursive traversal would overflow the Python stack here.
+    rows = ['ostf: "0.3"', "items:", "  - {id: R0, text: Root}"]
+    rows.extend(f"  - {{id: R{i}, text: Detail, refines: [R{i-1}]}}" for i in range(1, 1201))
+    chain = reader.Analysis({"trace.yaml": "\n".join(rows)})
+    for target in ("R0", "R1200"):
+        result, resolved = reader.review(chain, target)
+        assert resolved and len(result["current"]["links"]) == 1200, "complete deep review"
+
+
 def check():
     for name, version in re.findall(r"^([A-Za-z0-9_-]+)==([^\s]+)", (HERE / "requirements.txt").read_text(), re.MULTILINE):
         assert importlib.metadata.version(name) == version, f"unexpected installed tool version: {name}"
@@ -186,11 +325,11 @@ def check():
     assert f"suite version {suite['version']}" in readme, "the conformance README states another suite version"
     # The claim cites the digest beside the version.
     assert f"suite version {suite['version']}, `suite.sha256` `{suite['sha256']}`" in readme, "the conformance README's claim cites another digest"
-    every = cases["checks"] + cases["contexts"] + cases["impacts"] + cases["histories"] + cases["sarif"] + cases["schemas"]
+    every = cases["checks"] + cases["contexts"] + cases["impacts"] + cases["histories"] + cases["sarif"] + cases["schemas"] + cases["reviews"]
     ids = [c["id"] for c in every]
     assert len(ids) == len(set(ids)), "duplicate case ID"
     # Each case and span vector names requirements the text defines, or annexes and sections it anchors.
-    named = lambda r: r in defined or (re.fullmatch(r"Annex [A-L](\.\d+)?", r) and f'<a id="{r.replace(" ", "-")}"></a>' in spec)
+    named = lambda r: r in defined or (re.fullmatch(r"Annex [A-M](\.\d+)?", r) and f'<a id="{r.replace(" ", "-")}"></a>' in spec)
     for case in every + [c for name in SPAN_VECTORS for c in load(VECTORS / name)]:
         for requirement in case["requirements"]:
             assert named(requirement), f"{case['id']}: unknown requirement {requirement}"
@@ -252,6 +391,8 @@ def check():
         named = {i for c in (got or {}).get("contexts", []) for i in c["items"]}
         assert {i["id"] for i in result["items"] if "text" in i} == {i for i in named if "text" in reader.Analysis(case["files"]).items[i]}, \
             f"{case['id']}: items with their text"
+    check_reviews(cases["reviews"])
+    counts["reviewCases"] = len(cases["reviews"])
     valid_sarif = sarif_validator()
     try:  # a nested rule of the schema, reached through its references, is enforced
         valid_sarif({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "x"}}, "results": [
@@ -331,12 +472,68 @@ def check():
 
     # Annex F command line: exit codes, root selection and TARGET kept as given.
     script = str(HERE / "reader.py")
+    cli_count = 0
 
     def run(cwd, *args):
+        nonlocal cli_count
+        cli_count += 1
         done = subprocess.run([sys.executable, script, *args], cwd=cwd, capture_output=True, text=True)
         return done.returncode, done.stdout
 
     assert run(DRAFT / "example", "check")[0] == 0, "check exit 0"
+    code, out = run(EXPORT, "review", "R-PDF", "--format", "json")
+    assert code == 0 and json.loads(out) == load(EXPORT / "review.json"), "Annex M export fixture"
+    assert run(EXPORT, "review", "R-MISSING")[0] == 1, "unresolved review"
+    assert run(EXPORT, "review", "R-PDF", "--base", "main")[0] == 2, "mutually exclusive review arguments"
+    assert run(EXPORT, "review")[0] == 2, "missing review arguments"
+    with tempfile.TemporaryDirectory() as temp:
+        tree = pathlib.Path(temp) / "export"
+        shutil.copytree(EXPORT, tree)
+        trace = tree / "trace.yaml"
+        trace.write_text(trace.read_text().replace('revision: "7"', 'revision: "8"'))
+        code, out = run(tree, "review", "--base", "main", "--base-tree", str(EXPORT), "--format", "json")
+        result = json.loads(out)
+        want = load(EXPORT / "review.json")["current"]
+        assert code == 0 and result["before"] == want, "historical review"
+        next(i for i in want["items"] if i["id"] == "R-PDF")["revision"] = "8"
+        assert result["current"] == want, "revision-only review includes code, controls and tests"
+        text = reader.text_review(result)
+        assert text.index('revision "7"') < text.index("current from R-PDF") < text.index('revision "8"')
+        assert text.count("C-LOCAL controls T-FETCH") == 1, "no repeated edges in review text"
+        trace.write_text(trace.read_text().replace('revision: "8"', 'revision: "8\\nforged"'))
+        code, out = run(tree, "review", "R-PDF")
+        assert code == 0 and '| revision "8\\nforged"' in out, "one line per quoted field"
+        for separator in (r"\u0085", r"\u2028", r"\u2029"):
+            trace.write_text((EXPORT / "trace.yaml").read_text().replace('revision: "7"', f'revision: "8{separator}forged"'))
+            code, out = run(tree, "review", "R-PDF")
+            assert code == 0 and f'    | revision "8{separator}forged"' in out.splitlines(), "escaped Unicode boundary"
+        # An unreadable directory or a failed entry stat must never look like
+        # a newly introduced root. Privileged accounts can bypass mode bits.
+        if os.name == "posix" and os.geteuid() != 0:
+            base = pathlib.Path(temp) / "before"
+            shutil.copytree(tree, base)
+            for mode in (0, 0o400, 0o100):
+                for unreadable in (base, tree):
+                    try:
+                        unreadable.chmod(mode)
+                        for command in ("check", "review"):
+                            code, out = run(temp, command, "--root", str(tree), "--base", "main", "--base-tree", str(base), "--format", "json")
+                            assert code == 2 and not out, f"unreadable {unreadable.name} mode {mode:o}"
+                    finally:
+                        unreadable.chmod(0o700)
+    with tempfile.TemporaryDirectory() as temp:
+        tree = pathlib.Path(temp)
+        (tree / "svc").mkdir()
+        (tree / "trace.yaml").write_text('ostf: "0.3"\nitems: [{id: R, text: Rule, aliases: [svc/CLAUSE, /tickets/7]}]\n')
+        (tree / "svc/trace.yaml").write_text('ostf: "0.3"\nitems: [{id: W, text: Inner, code: [CLAUSE, other]}]\n')
+        for name in ("CLAUSE", "other"):
+            (tree / "svc" / name).touch()
+        for command in ("review", "context"):
+            for target, expected in (("svc/CLAUSE", "R"), ("/tickets/7", "R"), ("svc/other", "W")):
+                code, out = run(tree, command, target, "--format", "json")
+                result = json.loads(out)
+                view = result.get("current", result)
+                assert code == 0 and [i["id"] for i in view["items"]] == [expected], (command, target)
     code, out = run(DRAFT, "context", "example/refund.go#CheckRefundLimit", "--format", "json")
     assert code == 0 and json.loads(out)["context"] == "example/refund.go#CheckRefundLimit", "TARGET kept as given"
     assert [i["id"] for i in json.loads(out)["items"]] == ["N-REFUNDS", "R-REFUND-LIMIT", "RISK-REFUND-ABUSE"], "root from TARGET"
@@ -408,6 +605,7 @@ def check():
         valid_sarif(json.loads(out), "check --format sarif")
     # check --base REV reads the base view from Git when no base tree is given.
     if shutil.which("git"):
+        check_offline_git(run)
         with tempfile.TemporaryDirectory() as temp:
             repo = pathlib.Path(temp)
             git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *a],
@@ -423,7 +621,9 @@ def check():
             found = json.loads(out)["impact"]
             assert [c["anchor"] for c in found["changed"]] == ["a.go#F"] and found["items"]["added"] == [], "check --base from Git"
             assert run(repo / "svc", "check", "--base", "--nope")[0] == 2, "an option-like revision exits 2"
-    counts["commandLine"] = 22
+            code, out = run(repo / "svc", "review", "--base", "HEAD", "--format", "json")
+            assert code == 0 and json.loads(out)["current"]["starts"] == ["R-A"], "review from Git"
+    counts["commandLine"] = cli_count
 
     # Annex F.3: change information, from scripted Git histories run through the command line. Each commit has
     # its own subject, and every commit identifier in the output, whole or cut to 12 characters, is replaced by

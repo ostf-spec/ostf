@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+ostf: "0.3"
+links:
+  addresses:
+    from: [control]
+    to: [requirement]
+    inverse: addressed_by
+    description: The safeguard contributes to this objective within its stated scope.

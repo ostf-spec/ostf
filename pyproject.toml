@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-# Installs the OSTF 0.3 reference reader as the `ostf` command, which implements the command
-# profile of Annex F: `pipx install git+https://github.com/ostf-spec/ostf`.
+# Installs the reference reader for Annexes F and M as the `ostf` command.
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "ostf-reader"
-version = "0.3.0.dev1"
-description = "Reference reader for the Open Software Traceability Format (OSTF) wire 0.3: check and context"
+version = "0.4.0"
+description = "Reference reader for the Open Software Traceability Format (OSTF) wire 0.3 with check, context and review"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"

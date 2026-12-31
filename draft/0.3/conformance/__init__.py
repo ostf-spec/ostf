@@ -1,2 +1,2 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The OSTF 0.3 reference reader, installed as the `ostf` command (see reader.py)."""
+"""The OSTF reference reader for wire 0.3, installed as the `ostf` command (see reader.py)."""

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Bootstrap isolated, hash-pinned tools and run the OSTF 0.3 reader checks."""
+"""Bootstrap isolated, hash-pinned tools and run the OSTF wire 0.3 reader checks."""
 import hashlib
 import pathlib
 import subprocess

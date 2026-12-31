@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ostf.dev/draft/0.3/review.schema.json",
+  "$comment": "SPDX-License-Identifier: Apache-2.0. OSTF working draft 0.4, wire 0.3, Annex M. Resolve result.schema.json and trace.schema.json locally.",
+  "title": "OSTF bidirectional review",
+  "type": "object",
+  "properties": {
+    "ostf": { "const": "0.3" },
+    "target": { "type": "string", "minLength": 1 },
+    "base": { "type": "string", "minLength": 1 },
+    "causes": {
+      "type": "object",
+      "propertyNames": { "$ref": "result.schema.json#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/cause" }
+    },
+    "before": { "$ref": "#/$defs/view" },
+    "current": { "$ref": "#/$defs/view" }
+  },
+  "required": ["ostf", "current"],
+  "oneOf": [
+    { "required": ["target"], "not": { "anyOf": [{ "required": ["base"] }, { "required": ["before"] }, { "required": ["causes"] }] } },
+    { "required": ["base", "before", "causes"], "not": { "required": ["target"] } }
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "cause": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "item": { "enum": ["added", "removed"] },
+        "fields": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": { "enum": ["type", "kind", "status", "title", "text", "rationale", "external", "revision", "section", "aliases", "attributes", "riskRelevant", "sourceRoot"] }
+        },
+        "anchors": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "result.schema.json#/$defs/anchor" } },
+        "addedLinks": { "$ref": "#/$defs/linksChanged" },
+        "removedLinks": { "$ref": "#/$defs/linksChanged" }
+      },
+      "not": { "required": ["item", "fields"] },
+      "additionalProperties": false
+    },
+    "linksChanged": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "item": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "result.schema.json#/$defs/id" },
+        "type": { "$ref": "result.schema.json#/$defs/item/properties/type" },
+        "status": { "$ref": "result.schema.json#/$defs/item/properties/status" },
+        "kind": { "enum": ["statement", "risk", "verification"] },
+        "riskRelevant": { "type": "boolean" },
+        "title": { "type": "string" },
+        "text": { "type": "string" },
+        "rationale": { "type": "string" },
+        "external": { "type": "string" },
+        "revision": { "type": "string" },
+        "section": { "type": "string" },
+        "aliases": { "type": "array", "items": { "$ref": "trace.schema.json#/$defs/alias" } },
+        "attributes": { "$ref": "trace.schema.json#/$defs/attributes" },
+        "sourceRoot": { "type": "string", "minLength": 1 }
+      },
+      "required": ["id", "type", "kind", "status", "riskRelevant"],
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "link": {
+      "allOf": [
+        { "$ref": "result.schema.json#/$defs/link" },
+        { "not": { "anyOf": [{ "required": ["sourceChangedIn"] }, { "required": ["targetChangedIn"] }] } }
+      ]
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "starts": { "type": "array", "uniqueItems": true, "items": { "$ref": "result.schema.json#/$defs/id" } },
+        "items": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/item" } },
+        "links": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/link" } },
+        "tests": { "type": "array", "uniqueItems": true, "items": { "$ref": "result.schema.json#/$defs/anchor" } },
+        "diagnostics": { "type": "array", "items": { "$ref": "result.schema.json#/$defs/diagnostic" } }
+      },
+      "required": ["starts", "items", "links", "tests", "diagnostics"],
+      "additionalProperties": false
+    }
+  }
+}

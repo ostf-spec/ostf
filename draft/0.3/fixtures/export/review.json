@@ -1,0 +1,32 @@
+{
+  "ostf": "0.3",
+  "target": "R-PDF",
+  "current": {
+    "starts": ["R-PDF"],
+    "items": [
+      {"id": "ASVS-SSRF", "type": "requirement", "kind": "statement", "status": "accepted", "riskRelevant": false,
+       "external": "asvs:v5.0.0-1.3.6", "revision": "v5.0.0"},
+      {"id": "C-LOCAL", "type": "control", "kind": "statement", "status": "accepted", "riskRelevant": true,
+       "text": "Resolve image names only from the approved local assets."},
+      {"id": "R-PDF", "type": "requirement", "kind": "statement", "status": "accepted", "riskRelevant": false,
+       "text": "Include the available logo and signature in the PDF export.",
+       "external": "handbook:EXPORT-16", "revision": "7"},
+      {"id": "T-FETCH", "type": "threat", "kind": "risk", "status": "accepted", "riskRelevant": false,
+       "text": "An image reference makes the server fetch an internal URL."},
+      {"id": "V-RENDER", "type": "verification", "kind": "verification", "status": "accepted", "riskRelevant": false,
+       "text": "Inspect the renderer configuration for disabled network access."}
+    ],
+    "links": [
+      {"source": "C-LOCAL", "type": "addresses", "target": "ASVS-SSRF", "attributes": {}, "origin": "declared"},
+      {"source": "C-LOCAL", "type": "controls", "target": "T-FETCH", "attributes": {}, "origin": "declared"},
+      {"source": "C-LOCAL", "type": "refines", "target": "R-PDF", "attributes": {}, "origin": "declared"},
+      {"source": "V-RENDER", "type": "verifies", "target": "C-LOCAL", "attributes": {}, "origin": "declared"},
+      {"source": "report.py#export_assets", "type": "implements", "target": "R-PDF", "attributes": {}, "origin": "declared"},
+      {"source": "report.py#resolve_asset", "type": "implements", "target": "C-LOCAL", "attributes": {}, "origin": "declared"},
+      {"source": "test_report.py#TestReport.test_approved", "type": "verifies", "target": "R-PDF", "attributes": {}, "origin": "declared"},
+      {"source": "test_report.py#TestReport.test_remote", "type": "verifies", "target": "C-LOCAL", "attributes": {}, "origin": "declared"}
+    ],
+    "tests": ["test_report.py#TestReport.test_approved", "test_report.py#TestReport.test_remote"],
+    "diagnostics": []
+  }
+}

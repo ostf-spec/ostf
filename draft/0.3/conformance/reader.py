@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """OSTF wire 0.3 reader: an independent-code Analyzer for Go, TypeScript, JavaScript and
-Python (Annexes A, B and C) with the check and context commands of Annex F. Does not
+Python (Annexes A, B and C) with check and context (Annex F) and review (Annex M). Does not
 import or execute the second reader, zztrace.
 
 It is a development probe, not a hardened service. The
 reader reads one root from a local tree with no subprocess and no network; only the command
-line runs Git's plumbing commands, for `check --base REV` without `--base-tree` to read REV,
+line runs Git's plumbing commands, for `--base REV` without `--base-tree` to read REV,
 and for `context` and `check --base` to read change information (Annex F.3).
 """
 from __future__ import annotations
@@ -14,14 +14,15 @@ from __future__ import annotations
 import argparse
 import ast
 import copy
+from decimal import Decimal, InvalidOperation
 import difflib
 import io
 import json
-import math
 import os
 import pathlib
 import posixpath
 import re
+import stat
 import sys
 import tokenize
 import unicodedata
@@ -80,7 +81,15 @@ class Stop(Exception):
 # --- YAML subset (OSTF-101) -------------------------------------------------
 
 class SafeCoreLoader(yaml.SafeLoader):
-    pass
+    def get_event(self):
+        # Enforce OSTF-101 as the composer consumes events, before constructing
+        # the node. Do not tokenize every document twice for a two-view review.
+        event = super().get_event()
+        if isinstance(event, yaml.events.AliasEvent) or getattr(event, "anchor", None) or getattr(event, "tag", None):
+            raise ValueError("aliases, anchors and explicit tags are outside the subset")
+        if isinstance(event, yaml.events.ScalarEvent) and re.search(r"[\ud800-\udfff]", event.value):
+            raise ValueError("a YAML escape must denote a Unicode scalar value")
+        return event
 
 
 # PyYAML resolves scalars as YAML 1.1. Restrict implicit types to the 1.2 core schema.
@@ -99,12 +108,22 @@ SafeCoreLoader.add_implicit_resolver("tag:yaml.org,2002:float", re.compile(r"^(?
 
 def _int(loader, node):
     value = loader.construct_scalar(node)
-    return int(value[2:], 8) if value.startswith("0o") else int(value[2:], 16) if value.startswith("0x") else int(value, 10)
+    # Ordinary integers keep their native type. Above Python's guaranteed
+    # conversion threshold, Decimal avoids int-to-string overflow in JSON.
+    digits = sys.int_info.str_digits_check_threshold
+    if value.startswith(("0o", "0x")):
+        integer = int(value, 0)
+        return integer if integer.bit_length() <= 3 * digits else Decimal(integer)
+    return int(value, 10) if len(value) <= digits else Decimal(value)
 
 
 def _float(loader, node):
     value = loader.construct_scalar(node).lower()
-    return math.copysign(math.inf, -1 if value.startswith("-") else 1) if value.lstrip("+-") == ".inf" else math.nan if value == ".nan" else float(value)
+    # Compare the decimal value written in YAML without rounding through binary64.
+    try:
+        return Decimal(value.replace(".inf", "inf").replace(".nan", "nan"))
+    except InvalidOperation:
+        raise ValueError("numeric exponent outside the reader's range") from None
 
 
 SafeCoreLoader.add_constructor("tag:yaml.org,2002:int", _int)
@@ -130,9 +149,6 @@ def parse_yaml(data):
     text = data.decode("utf-8")
     if any(c in text for c in "\u0085\u2028\u2029"):  # YAML 1.1 reads them as line breaks, 1.2 does not (OSTF-101)
         raise ValueError("U+0085, U+2028 and U+2029 are outside the subset")
-    for event in yaml.parse(text):
-        if isinstance(event, yaml.events.AliasEvent) or getattr(event, "anchor", None) or getattr(event, "tag", None):
-            raise ValueError("aliases, anchors and explicit tags are outside the subset")
     documents = list(yaml.load_all(text, Loader=SafeCoreLoader))
     if len(documents) != 1:
         raise ValueError("expected exactly one YAML document")
@@ -865,10 +881,10 @@ def merge_profile(vocabulary, profile):
 
 
 def attribute_value_ok(value):
-    if isinstance(value, bool) or isinstance(value, str):
+    if isinstance(value, (bool, str, int)):
         return True
-    if isinstance(value, (int, float)):
-        return math.isfinite(value)
+    if isinstance(value, Decimal):
+        return value.is_finite()
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
@@ -882,7 +898,7 @@ def declared_attributes_ok(specs, values):
             continue
         value, kind = values[name], spec["type"]
         good = {"string": isinstance(value, str),
-                "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+                "number": isinstance(value, (int, Decimal)) and not isinstance(value, bool),
                 "boolean": isinstance(value, bool),
                 "list": isinstance(value, list)}[kind]
         if good and "values" in spec:
@@ -920,6 +936,9 @@ class Analysis:
         self.lowered = set()
         self.externals = set()
         self.links = {}          # identity -> link
+        self.incoming = {}       # target ID -> links, anchors included
+        self.outgoing = {}       # source ID -> item links
+        self.by_path = {}        # file -> bound anchor links in that file
         self.parsed = {}         # path -> go_source result or None
         self.risk = set()
         try:
@@ -950,6 +969,8 @@ class Analysis:
 
     def data(self, path):
         value = self.files[path]
+        if value is None:
+            raise GitError("could not read base blob: " + path)
         return value.encode() if isinstance(value, str) else value
 
     def size(self, path):
@@ -1076,6 +1097,11 @@ class Analysis:
             self._tags()
         # step 6
         self._cycles()
+        # Only index accepted links. Step 6 removes forbidden cycle edges.
+        for link in self.links.values():
+            self.incoming.setdefault(link["target"], []).append(link)
+            if not link["anchor"]:
+                self.outgoing.setdefault(link["source"], []).append(link)
         self._evaluate()
         self._unlinked()
 
@@ -1161,6 +1187,21 @@ class Analysis:
             return
         link["identity"] = key
         self.links[key] = link
+
+    def walk(self, starts, *, reverse=False, relation=None):
+        """Item closure, once per ID even in a diamond or a permitted profile cycle."""
+        index, end = (self.incoming, "source") if reverse else (self.outgoing, "target")
+        seen = set(starts)
+        todo = list(seen)
+        while todo:
+            for link in index.get(todo.pop(), ()):
+                if link["anchor"] or (relation and link["type"] != relation):
+                    continue
+                other = link[end]
+                if other not in seen:
+                    seen.add(other)
+                    todo.append(other)
+        return seen
 
     def _link_attributes(self, kind, attributes):
         specs = self.vocabulary["links"][kind].get("attributes", {})
@@ -1374,17 +1415,14 @@ class Analysis:
         # OSTF-120: an item of kind statement that links to an item of kind risk is a control.
         kind = lambda ident: types[self.items[ident]["type"]]["kind"]
         controls = {l["source"] for l in self.links.values() if not l["anchor"] and kind(l["source"]) == "statement" and kind(l["target"]) == "risk"}
-        self.risk = set(controls)
-        while True:
-            added = {l["source"] for l in self.links.values() if l["type"] == "refines" and not l["anchor"] and l["target"] in self.risk}
-            if added <= self.risk:
-                break
-            self.risk |= added
+        self.risk = self.walk(controls, reverse=True, relation="refines")
         for link in self.links.values():
             status = "ok"
             if link["anchor"]:
                 status, link["binding"] = self.bind(link["source"])
-                if status == "unsupported":
+                if status == "ok":
+                    self.by_path.setdefault(link["binding"][1], []).append(link)
+                elif status == "unsupported":
                     self.report("UNSUPPORTED_LANGUAGE", link["file"], link["source"])
                 elif status != "ok":
                     self.report("BROKEN_LINK", link["file"], link["source"])
@@ -1411,8 +1449,8 @@ class Analysis:
         for link in self.links.values():
             if link["type"] != "implements" or not link["anchor"] or link["status"] != "ok":
                 continue
-            tests = [l["binding"] for l in self.links.values()
-                     if l["type"] == "verifies" and l["anchor"] and l["target"] == link["target"] and l["status"] == "ok"]
+            tests = [l["binding"] for l in self.incoming[link["target"]]
+                     if l["type"] == "verifies" and l["anchor"] and l["status"] == "ok"]
             views = set().union(*(covered.get((test, link["binding"]), set()) for test in tests))
             link["corroboration"] = "unobserved" if not tests else "corroborated" if views else "uncorroborated"
             if views:
@@ -1476,21 +1514,6 @@ class Analysis:
 
 # --- context (Annex F.3, Annex G) -------------------------------------------
 
-def item_context(analysis, ident):
-    """Annex F.3: the items reached from ident by item-to-item links in their direction and the links
-    from them, and every link to ident with its source when that is an item, one level deep."""
-    reached, frontier = {ident}, [ident]
-    while frontier:
-        current = frontier.pop()
-        for link in analysis.links.values():
-            if not link["anchor"] and link["source"] == current and link["target"] not in reached:
-                reached.add(link["target"])
-                frontier.append(link["target"])
-    incoming = {k for k, l in analysis.links.items() if l["target"] == ident}
-    links = {k for k, l in analysis.links.items() if not l["anchor"] and l["source"] in reached} | incoming
-    return reached | {analysis.links[k]["source"] for k in incoming if not analysis.links[k]["anchor"]}, links
-
-
 def resolve(analysis, target, anchor=None):
     """('item', ID), ('anchor', direct link keys) or (code, None). TARGET names an item
     first; otherwise `anchor`, its root-relative form, is bound (Annex F.3)."""
@@ -1500,15 +1523,8 @@ def resolve(analysis, target, anchor=None):
         return ("UNKNOWN_TARGET" if ITEM_ID.fullmatch(target) else "BROKEN_LINK"), None
     status, binding = analysis.bind(target if anchor is None else anchor)
     if status == "ok":
-        path = binding[1]
-        direct = []
-        for key, link in analysis.links.items():
-            other = link.get("binding")
-            if not link["anchor"] or other is None:
-                continue
-            if other == binding or (binding[0] == "defs" and other == ("file", path)) or (binding[0] == "file" and other[1] == path):
-                direct.append(key)
-        return "anchor", direct
+        return "anchor", [link["identity"] for link in analysis.by_path.get(binding[1], ())
+                          if binding[0] == "file" or link["binding"][0] == "file" or link["binding"] == binding]
     if status == "invalid":
         return "ANCHOR_INVALID", None
     if status == "unsupported":
@@ -1535,6 +1551,23 @@ def path_hint(analysis, target, anchor, spell, guess=False):
     return f"paths are relative to the working directory, and the root has no {looked}" if looked else "the path is outside the root"
 
 
+def resolve_starts(analysis, target, anchor, spell):
+    """F.3 and M.1 start at the same canonical IDs, including whole-file matches."""
+    kind, value = resolve(analysis, target, anchor)
+    if kind == "item":
+        return {value}, []
+    if kind == "anchor":
+        return {analysis.links[k]["target"] for k in value}, []
+    row = {"code": kind, "severity": SEVERITY[kind], "subject": target, "message": target + " does not resolve"}
+    if kind == "UNKNOWN_TARGET":
+        hint = analysis.nearest(target) or path_hint(analysis, target, anchor, spell, guess=True)
+    else:
+        hint = path_hint(analysis, target, anchor, spell) if kind == "BROKEN_LINK" else None
+    if hint:
+        row["hint"] = hint
+    return set(), [row]
+
+
 def context(analysis, target, anchor=None, spell=lambda path: path):
     """Annex F.3: the json context result and whether TARGET resolved. `spell` writes a
     root-relative path as TARGET would need it, for hints."""
@@ -1542,23 +1575,13 @@ def context(analysis, target, anchor=None, spell=lambda path: path):
     if analysis.stopped:
         result["diagnostics"] = list(analysis.diagnostics)
         return result, False
-    kind, value = resolve(analysis, target, anchor)
-    items, links, unresolved = set(), set(), []
-    if kind in {"item", "anchor"}:
-        starts = [value] if kind == "item" else sorted({analysis.links[k]["target"] for k in value}, key=str.encode)
-        for ident in starts:
-            reached, keys = item_context(analysis, ident)
-            items |= reached
-            links |= keys
-    else:
-        row = {"code": kind, "severity": SEVERITY[kind], "subject": target, "message": target + " does not resolve"}
-        if kind == "UNKNOWN_TARGET":
-            hint = analysis.nearest(target) or path_hint(analysis, target, anchor, spell, guess=True)
-        else:
-            hint = path_hint(analysis, target, anchor, spell) if kind == "BROKEN_LINK" else None
-        if hint:
-            row["hint"] = hint
-        unresolved = [row]
+    starts, unresolved = resolve_starts(analysis, target, anchor, spell)
+    # F.3 includes incoming links to the starting items only.
+    reached = analysis.walk(starts)
+    incoming = [l for i in starts for l in analysis.incoming.get(i, ())]
+    items = reached | {l["source"] for l in incoming if not l["anchor"]}
+    links = {l["identity"] for i in reached for l in analysis.outgoing.get(i, ())}
+    links.update(l["identity"] for l in incoming)
     subjects = items | {analysis.links[k]["source"] for k in links} | links
     paths = {split_anchor(analysis.links[k]["source"])[0] for k in links if analysis.links[k]["anchor"]}
     result["diagnostics"] = unresolved + [d for d in analysis.diagnostics if d.get("file") == "trace.derived"
@@ -1624,7 +1647,7 @@ def render(analysis, target, anchor=None):
             lines.append(pad + "external: " + ", ".join(parts))
 
         def children(source):
-            return iter(sorted((l for l in analysis.links.values() if not l["anchor"] and l["source"] == source),
+            return iter(sorted(analysis.outgoing.get(source, ()),
                                key=lambda l: (l["type"].encode(), l["target"].encode(), l["identity"].encode())))
 
         work = [(children(ident), depth)]
@@ -1642,7 +1665,7 @@ def render(analysis, target, anchor=None):
             lines.append(level + f"{name(link)} {label(link['target'], True)}{annotation(link)}")
             work.append((children(link["target"]), work[-1][1] + 1))
         # Rule 4: links to the item from another anchor or from an item, unless rule 3 showed them.
-        incoming = sorted((l for l in analysis.links.values() if l["target"] == ident and l["identity"] not in skip | drawn),
+        incoming = sorted((l for l in analysis.incoming.get(ident, ()) if l["identity"] not in skip and l["identity"] not in drawn),
                           key=lambda l: (name(l, True).encode(), l["source"].encode()))
         for link in incoming:
             source = link["source"] if link["anchor"] or link["source"] in shown else label(link["source"], True)
@@ -1688,7 +1711,12 @@ def _file_text(view, path):
 
 def item_fields(item):
     """Annex D.3, Annex F.3: what is compared when an item changes."""
-    return {key: item[key] for key in CHANGE_FIELDS if key in item}
+    fields = {key: item[key] for key in CHANGE_FIELDS if key in item}
+    if "attributes" in fields:
+        # Python equates True with 1. OSTF-114 distinguishes booleans from
+        # numbers, while allowing the same number to be written as 1 or 1.0.
+        fields["attributes"] = {k: (isinstance(v, bool), v) for k, v in fields["attributes"].items()}
+    return fields
 
 
 def anchor_text(path, symbol, data):
@@ -1727,20 +1755,8 @@ def moved_hint(base, current, link):
     return "moved? the same content is at " + ", ".join(found[:3]) + (f" and {len(found) - 3} more" if len(found) > 3 else "")
 
 
-def _bound(view, anchor):
-    """The path of an anchor and the full symbols it binds to in a view; None for a whole file."""
-    path, symbol = split_anchor(anchor)
-    if not symbol:
-        return path, None
-    annex = annex_for(path)
-    parsed = _parsed(view, path) if annex and path in view.files else None
-    return path, {d["name"] for d in annex.select(parsed["definitions"], symbol, path)} if parsed else set()
-
-
-def impact(base, current, rev):
-    """Annex D.3: what changed from the base view to the evaluated view, or None when either graph failed."""
-    if base.stopped or current.stopped:
-        return None
+def changes(base, current):
+    """D.3 changes shared by direct impact and review. Neither needs history here."""
     views = (base, current)
     anchored = {split_anchor(l["source"])[0] for v in views for l in v.links.values() if l["anchor"]}
     paths = {p for v in views for p in v.files if annex_for(p) and v.covered(p)} | {p for p in anchored if annex_for(p)}
@@ -1755,20 +1771,40 @@ def impact(base, current, rev):
     for path in {l["source"] for v in views for l in v.links.values() if l["anchor"] and "#" not in l["source"]}:
         if _file_text(base, path) != _file_text(current, path):
             changed[path] = set()
+    by_file = {}
+    for anchor in changed:
+        by_file.setdefault(anchor.partition("#")[0], []).append(anchor)
     for view in views:
         for link in view.links.values():
             if not link["anchor"]:
                 continue
-            path, names = _bound(view, link["source"])
-            for anchor in changed:
-                where, _, symbol = anchor.partition("#")
-                if where == path and (names is None or symbol in names):
+            path, _, symbol = link["source"].partition("#")
+            if path not in by_file:
+                continue
+            if not symbol:
+                for anchor in by_file[path]:
                     changed[anchor].add(link["target"])
+            elif link["binding"]:
+                for _, name in link["binding"][2]:
+                    anchor = path + "#" + name
+                    if anchor in changed:
+                        changed[anchor].add(link["target"])
     added = sorted(current.items.keys() - base.items.keys(), key=str.encode)
     removed = sorted(base.items.keys() - current.items.keys(), key=str.encode)
     modified = sorted((i for i in current.items.keys() & base.items.keys()
                        if item_fields(current.items[i]) != item_fields(base.items[i])), key=str.encode)
-    named = set().union(*changed.values()) | set(added) | set(modified)
+    items = {"added": added, "changed": modified, "removed": removed}
+    links = {"added": sorted(current.links.keys() - base.links.keys(), key=str.encode),
+             "removed": sorted(base.links.keys() - current.links.keys(), key=str.encode)}
+    return changed, items, links
+
+
+def impact(base, current, rev):
+    """Annex D.3: what changed from the base view to the evaluated view, or None when either graph failed."""
+    if base.stopped or current.stopped:
+        return None
+    changed, items, links = changes(base, current)
+    named = set().union(*changed.values()) | set(items["added"]) | set(items["changed"])
     tests = {l["source"] for l in current.links.values()
              if l["anchor"] and l["type"] == "verifies" and l.get("status") == "ok" and l["target"] in named}
     for anchor in changed:
@@ -1787,9 +1823,8 @@ def impact(base, current, rev):
         "coverage": "direct",
         "changed": [{"anchor": a, "items": sorted(changed[a], key=str.encode)} for a in sorted(changed, key=str.encode)],
         "contexts": contexts,
-        "items": {"added": added, "changed": modified, "removed": removed},
-        "links": {"added": sorted(current.links.keys() - base.links.keys(), key=str.encode),
-                  "removed": sorted(base.links.keys() - current.links.keys(), key=str.encode)},
+        "items": items,
+        "links": links,
         "tests": sorted(tests, key=str.encode),
     }
 
@@ -1802,23 +1837,34 @@ def nested_view(files, directory):
     return {path[len(prefix):]: value for path, value in files.items() if path.startswith(prefix)}
 
 
-def check_base(base, current, rev):
-    """Annex F.1: the result of check --base, with impact (D.3), and each nested root evaluated on its own
-    with the same options, one whose check would exit 1 being NESTED_ROOT_FAILED (OSTF-102)."""
-    found = impact(base, current, rev)
-    if found is not None:
-        # OSTF-132: under a base view, the hint of a broken declared link names the same text in the evaluated view.
+def base_diagnostics(base, current):
+    """OSTF-132 move hints and OSTF-102 nested root checks for both comparisons."""
+    if not (base.stopped or current.stopped):
         for link in current.links.values():
             if link["anchor"] and link["origin"] == "declared" and link["status"] not in ("ok", "unsupported"):
                 hint = moved_hint(base, current, link)
                 for d in current.diagnostics:
                     if hint and d["code"] == "BROKEN_LINK" and d.get("subject") == link["source"] and d.get("file") == link["file"]:
                         d["hint"] = hint
-    for d in [d for d in current.diagnostics if d["code"] == "NESTED_ROOT"]:
-        directory = d["file"][:-len("/trace.yaml")]
+    # Each root lists every descendant. Evaluate each once and propagate failures
+    # to enclosing roots, whose own check --base would also exit 1 (OSTF-102).
+    roots = [d["file"][:-len("/trace.yaml")] for d in current.diagnostics if d["code"] == "NESTED_ROOT"]
+    failed = set()
+    for directory in roots:
         if Analysis(nested_view(current.files, directory)).failed():
-            current.report("NESTED_ROOT_FAILED", d["file"], message=f"the nested root {directory}/ fails its own check",
+            failed.add(directory)
+            failed.update(map(str, pathlib.PurePosixPath(directory).parents))
+    for directory in roots:
+        if directory in failed:
+            current.report("NESTED_ROOT_FAILED", directory + "/trace.yaml", message=f"the nested root {directory}/ fails its own check",
                            hint=f"run check with --root {directory}")
+
+
+def check_base(base, current, rev):
+    """Annex F.1: the result of check --base, with impact (D.3), and each nested root evaluated on its own
+    with the same options, one whose check would exit 1 being NESTED_ROOT_FAILED (OSTF-102)."""
+    found = impact(base, current, rev)
+    base_diagnostics(base, current)
     result = current.result()
     if found is not None:
         result["impact"] = found
@@ -1829,6 +1875,184 @@ def check_base(base, current, rev):
         described = {key for c in found["contexts"] for key in c["links"]}
         result["links"] = [current.link_row(current.links[key], key in described) for key in sorted(current.links, key=str.encode)]
     return result
+
+
+# --- bidirectional review (Annex M) -----------------------------------------
+
+def source_root(view, ident):
+    """OSTF-113 owner as declared locally. Display URLs have no identity."""
+    external = view.items[ident].get("external")
+    if external:
+        return view.sources[external.partition(":")[0]].get("ostf")
+
+
+def item_kind(view, ident):
+    return view.vocabulary["types"][view.items[ident]["type"]]["kind"]
+
+
+def review_item(view, ident):
+    row = view.item_row(ident, True)
+    item = view.items[ident]
+    row["kind"] = item_kind(view, ident)
+    for field in ("section", "aliases", "attributes"):
+        if field in item:
+            row[field] = item[field]
+    owner = source_root(view, ident)
+    if owner is not None:
+        row["sourceRoot"] = owner
+    return row
+
+
+def review_view(view, starts, unresolved=()):
+    """M.2: dependents, then reasons, then direct evidence only."""
+    starts = starts & view.items.keys()
+    dependents = view.walk(starts, reverse=True)
+    items = view.walk(dependents)
+    # A verification of a reason is relevant even when the implementation
+    # belongs to a more specific control. Do not expand its other targets.
+    links = []
+    evidence = set()
+    for ident in items:
+        for link in view.incoming.get(ident, ()):
+            source = link["source"]
+            if not link["anchor"] and source not in items:
+                if link["type"] != "verifies" or item_kind(view, source) != "verification":
+                    continue
+                evidence.add(source)
+            links.append(link)
+    for ident in evidence:
+        links.extend(l for l in view.incoming.get(ident, ()) if l["anchor"])
+    items.update(evidence)
+    links.sort(key=lambda l: l["identity"])
+    tests = {l["source"] for l in links if l["anchor"] and l["type"] == "verifies" and l["status"] == "ok"}
+    return {
+        "starts": sorted(starts),
+        "items": [review_item(view, i) for i in sorted(items)],
+        "links": [view.link_row(l) for l in links],
+        "tests": sorted(tests, key=str.encode),
+        "diagnostics": [*unresolved, *view.diagnostics],
+    }
+
+
+def review(current, target, anchor=None, spell=lambda path: path):
+    starts, errors = (set(), []) if current.stopped else resolve_starts(current, target, anchor, spell)
+    return {"ostf": "0.3", "target": target, "current": review_view(current, starts, errors)}, not (errors or current.stopped)
+
+
+def review_causes(base, current):
+    """M.1: explain every start, including changes outside the direct diff."""
+    if base.stopped or current.stopped:
+        return {}
+    changed, items, links = changes(base, current)
+    causes = {}
+    for action in ("added", "removed"):
+        for ident in items[action]:
+            causes[ident] = {"item": action}
+    modified = set(items["changed"])
+    for ident in base.items.keys() & current.items.keys():
+        fields = []
+        if ident in modified:
+            old, new = item_fields(base.items[ident]), item_fields(current.items[ident])
+            fields = [f for f in CHANGE_FIELDS if old.get(f) != new.get(f)]
+        if item_kind(base, ident) != item_kind(current, ident):
+            fields.append("kind")
+        if (ident in base.risk) != (ident in current.risk):
+            fields.append("riskRelevant")
+        if source_root(base, ident) != source_root(current, ident):
+            fields.append("sourceRoot")
+        if fields:
+            causes[ident] = {"fields": sorted(fields)}
+    for anchor in sorted(changed):
+        for ident in changed[anchor]:
+            causes.setdefault(ident, {}).setdefault("anchors", []).append(anchor)
+    for view, action in ((base, "removed"), (current, "added")):
+        for key in links[action]:
+            link = view.links[key]
+            owner = link["target"] if link["anchor"] else link["source"]
+            causes.setdefault(owner, {}).setdefault(action + "Links", []).append(key)
+    return dict(sorted(causes.items()))
+
+
+def review_base(base, current, rev):
+    base_diagnostics(base, current)
+    causes = review_causes(base, current)
+    starts = causes.keys()
+    return {"ostf": "0.3", "base": rev, "causes": causes, "before": review_view(base, starts),
+            "current": review_view(current, starts)}
+
+
+def review_json(value, pretty=False):
+    """Keep finite Decimal attributes as exact JSON numbers. All strings,
+    including keys, go through the standard encoder."""
+    def encode(node, depth):
+        if isinstance(node, Decimal):
+            if not node.is_finite():
+                raise ValueError("non-finite attribute")
+            return str(node)
+        if not isinstance(node, (list, dict)) or not node:
+            return json.dumps(node, ensure_ascii=False, allow_nan=False)
+        if isinstance(node, list):
+            left, right = "[", "]"
+            rows = (encode(element, depth + 1) for element in node)
+        else:
+            left, right = "{", "}"
+            rows = (json.dumps(k, ensure_ascii=False) + ": " + encode(v, depth + 1) for k, v in node.items())
+        if not pretty:
+            return left + ", ".join(rows) + right
+        pad = "\n" + "  " * depth
+        return left + pad + "  " + ("," + pad + "  ").join(rows) + pad + right
+
+    return encode(value, 0)
+
+
+def text_review(result):
+    """Keep free text visibly quoted, including multiline revisions and diagnostics."""
+    lines = []
+    current = result["current"]
+    for ident, cause in result.get("causes", {}).items():
+        if "item" in cause:
+            lines.append(f"{ident} {cause['item']}")
+        if "fields" in cause:
+            lines.append(f"{ident} changed " + ", ".join(cause["fields"]))
+        for key, label in (("anchors", "changed anchor"), ("removedLinks", "removed link"), ("addedLinks", "added link")):
+            for value in cause.get(key, ()):
+                lines.append(f"{ident} {label} " + json.dumps(value, ensure_ascii=False))
+    for name in ("before", "current"):
+        if name not in result:
+            continue
+        view = result[name]
+        label = name
+        if name == "before":
+            # Show historical differences once. JSON retains both full views.
+            label = "before (changed or removed rows)"
+            items = {i["id"]: i for i in current["items"]}
+            links = {identity(l): l for l in current["links"]}
+            view = {**view, "items": [i for i in view["items"] if items.get(i["id"]) != i
+                                     or "attributes" in result["causes"].get(i["id"], {}).get("fields", ())],
+                    "links": [l for l in view["links"] if links.get(identity(l)) != l]}
+            if not (view["items"] or view["links"] or view["diagnostics"]):
+                continue
+        lines.append(label + " from " + (" ".join(view["starts"]) or "(no linked items)"))
+        lines.extend("  " + json.dumps(line) for line in text_diagnostics(view))
+        for item in view["items"]:
+            flags = [item["type"]]
+            if item["type"] not in DEFAULT_TYPES:
+                flags.append(item["kind"])
+            if item["status"] != "accepted":
+                flags.append(item["status"])
+            if item["riskRelevant"]:
+                flags.append("risk-relevant")
+            lines.append(f"  {item['id']} [{', '.join(flags)}]")
+            for field in ("title", "text", "rationale", "section", "aliases", "attributes", "external", "sourceRoot", "revision"):
+                if field in item:
+                    lines.append(f"    | {field} " + review_json(item[field]))
+        for link in view["links"]:
+            lines.append("  " + identity(link))
+        if name == "current":
+            lines.append("tests to consider: " + (" ".join(map(escape, view["tests"])) or "(none)"))
+    # YAML escapes can introduce Unicode line boundaries in fields, anchor
+    # names and link attributes. Keep each output row on one physical line.
+    return ("\n".join(lines) + "\n").translate({0x85: r"\u0085", 0x2028: r"\u2028", 0x2029: r"\u2029"})
 
 
 # --- SARIF (Annex H) --------------------------------------------------------
@@ -1870,12 +2094,19 @@ class Tree(dict):
     def __init__(self, root):
         super().__init__()
         self.root = pathlib.Path(os.path.realpath(root))
-        for directory, dirs, names in os.walk(self.root):
-            dirs[:] = sorted(d for d in dirs if d != ".git" and not os.path.islink(os.path.join(directory, d)))
-            for name in names:
-                full = os.path.join(directory, name)
-                if os.path.isfile(full) and not os.path.islink(full):
-                    dict.__setitem__(self, pathlib.Path(full).relative_to(self.root).as_posix(), None)
+        # os.walk and isfile can silently omit inaccessible entries, turning a
+        # failed comparison into an apparent adoption. Propagate listing and
+        # stat failures, and never descend through a symlink.
+        pending = [self.root]
+        while pending:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    mode = entry.stat(follow_symlinks=False).st_mode
+                    if stat.S_ISDIR(mode) and entry.name != ".git":
+                        pending.append(entry.path)
+                    elif stat.S_ISREG(mode):
+                        path = pathlib.Path(entry.path).relative_to(self.root).as_posix()
+                        dict.__setitem__(self, path, None)
 
     def _checked(self, path):
         dict.__getitem__(self, path)
@@ -1932,20 +2163,34 @@ def text_check(result, analysis=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="OSTF 0.3 reader (Annex F check and context).")
+    parser = argparse.ArgumentParser(description="OSTF wire 0.3 reader (Annex F check and context, Annex M review).")
+    parser.add_argument("--version", action="version", version="ostf 0.4.0 (working draft 0.4, wire 0.3, suite 5)")
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("check", "context"):
+    for command in ("check", "context", "review"):
         sub = commands.add_parser(command)
         sub.add_argument("--root", type=pathlib.Path)
         sub.add_argument("--format", choices=["json", "text", "sarif", "ndjson"] if command == "check" else ["json", "text"], default="text")
-        if command == "check":
-            sub.add_argument("--base", metavar="REV")
+        if command in ("check", "review"):
+            selection = sub.add_mutually_exclusive_group(required=True) if command == "review" else sub
+            if command == "review":
+                selection.add_argument("target", nargs="?", help="item, alias, file or symbol to review")
+            selection.add_argument("--base", metavar="REV")
             # Added option (Annex F.5): read the base view from a checkout of REV, given as the
             # directory that holds this root there, instead of from Git.
             sub.add_argument("--base-tree", metavar="DIR", type=pathlib.Path)
         if command == "context":
             sub.add_argument("target")
     args = parser.parse_args(argv)
+    if args.command == "review" and args.target == "":
+        parser.error("review needs a nonempty target")
+    try:
+        return execute(args)
+    except (OSError, GitError) as error:
+        print(error, file=sys.stderr)
+        return 2
+
+
+def execute(args):
     cwd = pathlib.Path(os.path.realpath(os.getcwd()))
     target = getattr(args, "target", None)
     # F.3: an anchor TARGET is a path relative to the working directory and selects the
@@ -1953,10 +2198,19 @@ def main(argv=None):
     path = target.partition("#")[0] if target is not None else None
     full = pathlib.Path(os.path.normpath(cwd / path)) if path else None
     looks_like_anchor = full is not None
+    analysis = None
     if args.root:
         root = pathlib.Path(os.path.realpath(args.root)) if (args.root / "trace.yaml").is_file() else None
     else:
-        root = find_root(full.parent if looks_like_anchor else cwd)
+        root = find_root(cwd)
+        if looks_like_anchor and full.parent != cwd:
+            # F.3: a path-shaped alias in the working root wins even when the
+            # corresponding file is covered by a different root.
+            analysis = Analysis(Tree(root)) if root else None
+            if analysis is None or target not in analysis.names:
+                covering = find_root(full.parent)
+                if covering != root:
+                    root, analysis = covering, None
     if root is None:
         where = "the working directory" if args.root or not looks_like_anchor or full.parent == cwd else \
             f"the directory of {path} (paths are relative to the working directory)"
@@ -1965,16 +2219,13 @@ def main(argv=None):
     anchor = None
     if looks_like_anchor:
         anchor = full.relative_to(root).as_posix() + target[len(path):] if full.is_relative_to(root) and full != root else ""
-    if args.command == "check" and (args.base is not None or args.base_tree is not None):
+    if args.command in ("check", "review") and (args.base is not None or args.base_tree is not None):
         if not args.base or (args.base_tree is not None and not args.base_tree.is_dir()):
             print("--base needs a nonempty REV, and --base-tree a directory: a checkout of REV at this root", file=sys.stderr)
             return 2
-    try:
+    if analysis is None:
         analysis = Analysis(Tree(root))
-        return _run(args, analysis, target, anchor, root)
-    except (OSError, GitError) as error:
-        print(error, file=sys.stderr)
-        return 2
+    return _run(args, analysis, target, anchor, root)
 
 
 class GitError(Exception):
@@ -1984,10 +2235,30 @@ class GitError(Exception):
 def _git(root, *args, stdin=None):
     """Git's plumbing in `root`, which runs no hooks, filters or repository code."""
     import subprocess
-    done = subprocess.run(["git", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-C", str(root), *args], input=stdin, capture_output=True)
+    # All reads, including first-parent history, must stay offline. Forbid
+    # transports as well for Git versions predating GIT_NO_LAZY_FETCH.
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_OPTIONAL_LOCKS="0")
+    done = subprocess.run(["git", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-C", str(root), *args],
+                          input=stdin, capture_output=True, env=env)
     if done.returncode != 0:
         raise GitError(f"git {args[0]}: {done.stderr.decode(errors='replace').strip()}")
     return done.stdout
+
+
+def _git_blobs(root, prefix, commit, path=None):
+    """The blobs beneath the root in a commit, or the one at `path`, by path relative to the root;
+    symbolic links are skipped, as views skip them."""
+    where = [prefix + path] if path is not None else [prefix] if prefix else []
+    listing = _git(root, "ls-tree", "-z", "--full-tree", *([] if path is not None else ["-r"]),
+                   "--end-of-options", commit, *where)
+    found = {}
+    for entry in listing.split(b"\0"):
+        meta, _, name = entry.partition(b"\t")
+        fields = meta.split()
+        name = name.decode("utf-8", "surrogateescape")
+        if len(fields) == 3 and fields[1] == b"blob" and fields[0] != b"120000" and name.startswith(prefix):
+            found[name[len(prefix):]] = fields[2].decode()
+    return found
 
 
 class History:
@@ -2012,11 +2283,12 @@ class History:
         self.commits = []
         try:
             self.prefix = _git(self.root, "rev-parse", "--show-prefix").decode().removesuffix("\n")
-            log = _git(self.root, "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--no-ext-diff",
-                       "--name-only", "-z", "--format=%x01%H", "HEAD", "--")
-            shallow = pathlib.Path(_git(self.root, "rev-parse", "--git-path", "shallow").decode().removesuffix("\n"))
+            _git(self.root, "rev-parse", "--verify", "--quiet", "HEAD")
         except (GitError, OSError):
-            return
+            return  # Outside Git or before the first commit.
+        log = _git(self.root, "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--no-ext-diff",
+                   "--name-only", "-z", "--format=%x01%H", "HEAD", "--")
+        shallow = pathlib.Path(_git(self.root, "rev-parse", "--git-path", "shallow").decode().removesuffix("\n"))
         shallow = shallow if shallow.is_absolute() else pathlib.Path(self.root) / shallow
         self.shallow = set(shallow.read_text().split()) if shallow.is_file() else set()
         for chunk in log.split(b"\x01")[1:]:
@@ -2051,25 +2323,8 @@ class History:
             graph = self._graph(commit)
             return item_fields(graph.items[side]) if side in graph.items else None
         path, symbol = split_anchor(side)
-        found = self._list(commit, path)
+        found = _git_blobs(self.root, self.prefix, commit, path)
         return anchor_text(path, symbol, self.blob(found[path]) if path in found else None)
-
-    def _list(self, commit, path=None):
-        """The blobs beneath the root in a commit, or the one at `path`, by path relative to the root;
-        symbolic links are skipped, as views skip them."""
-        where = [self.prefix + path] if path is not None else [self.prefix] if self.prefix else []
-        try:
-            listing = _git(self.root, "ls-tree", "-z", "--full-tree", *([] if path is not None else ["-r"]), "--end-of-options", commit, *where)
-        except GitError:
-            return {}
-        found = {}
-        for entry in listing.split(b"\0"):
-            meta, _, name = entry.partition(b"\t")
-            fields = meta.split()
-            name = name.decode("utf-8", "surrogateescape")
-            if len(fields) == 3 and fields[1] == b"blob" and fields[0] != b"120000" and name.startswith(self.prefix):
-                found[name[len(self.prefix):]] = fields[2].decode()
-        return found
 
     def blob(self, name):
         if name not in self.blobs:
@@ -2079,7 +2334,7 @@ class History:
 
     def _graph(self, commit):
         if commit not in self.graphs:
-            self.graphs[commit] = Analysis(GitFiles(self, self._list(commit)), items_only=True)
+            self.graphs[commit] = Analysis(GitFiles(self, _git_blobs(self.root, self.prefix, commit)), items_only=True)
         return self.graphs[commit]
 
 
@@ -2098,45 +2353,55 @@ def git_view(root, rev):
     """The files under `root` at Git revision `rev`, by path relative to root, read with Git's
     plumbing commands, which run no hooks, filters or repository code. A revision without the
     root's directory gives an empty view (Annex D.3)."""
-    import subprocess
-
-    def git(*args, stdin=None):
-        done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(root), *args], input=stdin, capture_output=True)
-        if done.returncode != 0:
-            raise GitError(f"git {args[0]}: {done.stderr.decode(errors='replace').strip()}")
-        return done.stdout
-
     try:
-        prefix = git("rev-parse", "--show-prefix").decode().removesuffix("\n").removesuffix("/")
-        commit = git("rev-parse", "--verify", "--quiet", "--end-of-options", rev + "^{commit}").decode().strip()
+        prefix = _git(root, "rev-parse", "--show-prefix").decode().removesuffix("\n")
+        commit = _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", rev + "^{commit}").decode().strip()
     except (GitError, OSError) as error:
         raise GitError(f"--base {rev} needs a Git checkout and a commit: {error}") from None
-    try:
-        listing = git("ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit + (":" + prefix if prefix else "^{tree}"))
-    except GitError:
+    # A literal path filter returns no entries for a new directory. Failure to
+    # read an existing tree instead raises GitError and cannot look like adoption.
+    blobs = _git_blobs(root, prefix, commit)
+    if not blobs:
         return {}
-    names, objects = [], []
-    for entry in listing.split(b"\0"):
-        meta, _, name = entry.partition(b"\t")
-        fields = meta.split()
-        if len(fields) == 3 and fields[1] == b"blob" and fields[0] != b"120000":
-            names.append(name.decode("utf-8", "surrogateescape"))
-            objects.append(fields[2])
-    files, out = {}, git("cat-file", "--batch", stdin=b"".join(o + b"\n" for o in objects)) if objects else b""
-    for name in names:
-        header, _, out = out.partition(b"\n")
-        size = int(header.split()[2])
-        files[name], out = out[:size], out[size + 1:]
+    files = {}
+    batch = io.BytesIO(_git(root, "cat-file", "--batch", stdin=("\n".join(blobs.values()) + "\n").encode()))
+    for name in blobs:
+        header = batch.readline().split()
+        if header == [blobs[name].encode(), b"missing"]:
+            # A partial clone may omit unrelated assets. Fail only if analysis
+            # actually reads this path, while preserving its existence.
+            files[name] = None
+            continue
+        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
+            raise GitError("could not read base blob: " + name)
+        files[name] = batch.read(int(header[2]))
+        if batch.read(1) != b"\n":
+            raise GitError("incomplete base blob: " + name)
     return files
 
 
 def _run(args, analysis, target, anchor, root):
+    cwd = os.path.realpath(os.getcwd())
+
+    def spell(path):
+        return pathlib.Path(os.path.relpath(root / path, cwd)).as_posix()
+
+    base = None
+    if getattr(args, "base", None) is not None:
+        base = Analysis(Tree(args.base_tree) if args.base_tree is not None else git_view(root, args.base))
+    if args.command == "review":
+        if base:
+            result, resolved = review_base(base, analysis, args.base), True
+        else:
+            result, resolved = review(analysis, target, anchor, spell)
+        print(review_json(result, pretty=True) if args.format == "json" else text_review(result).rstrip())
+        return int(not resolved or analysis.failed() or (base is not None and base.failed()))
     if args.command == "check":
-        result = analysis.result()
-        if args.base is not None:
+        if base:
             analysis.history = History(root)
-            base = Tree(args.base_tree) if args.base_tree is not None else git_view(root, args.base)
-            result = check_base(Analysis(base), analysis, args.base)
+            result = check_base(base, analysis, args.base)
+        else:
+            result = analysis.result()
         if args.format == "sarif":
             print(json.dumps(sarif(analysis, result), indent=2, ensure_ascii=False))
         elif args.format == "ndjson":
@@ -2144,9 +2409,8 @@ def _run(args, analysis, target, anchor, root):
         else:
             print(json.dumps(result, indent=2, ensure_ascii=False) if args.format == "json" else text_check(result, analysis), end="\n" if args.format == "json" else "")
         return 1 if analysis.failed() else 0
-    cwd = os.path.realpath(os.getcwd())
     analysis.history = History(root)
-    result, resolved = context(analysis, target, anchor, lambda p: pathlib.Path(os.path.relpath(root / p, cwd)).as_posix())
+    result, resolved = context(analysis, target, anchor, spell)
     if args.format == "json":
         print(json.dumps(result, indent=2, ensure_ascii=False))
     elif resolved:
